@@ -3,12 +3,14 @@ import { tr } from './i18n.js';
 import { state, bars, monthAt, monthLabelAt, topList, tile, facts } from './ui.js';
 
 let editMod = null;
-const loadEdit = () => (editMod ||= import('./edit.js'));
+/** Edit, once. app.js asks for it as soon as the app is open, so the first artist or album does not wait for it. No connection: the next page tries again. */
+export const loadEdit = () => (editMod ||= import('./edit.js').catch((e) => { editMod = null; throw e; }));
 
+// The banner takes the size of the cover next to it (640, the largest size Playtrail makes): one download for both.
 export async function artistPage(id, editHooks) {
   const [a, m, ed] = await Promise.all([get('artist/' + id), get('monthly?artist=' + id), state.me?.authed ? loadEdit() : null]);
   return { title: a.name, tint: a.image, back: ['/artists', tr('Artists')], body: html`
-    ${a.image ? html`<div class="banner ar" aria-hidden="true">${raw(imgTag(a.image, 1000))}</div>` : ''}
+    ${a.image ? html`<div class="banner ar" aria-hidden="true">${raw(imgTag(a.image, 640))}</div>` : ''}
     <div class="hero">${avatar(a.id, a.name, a.image, 640)}<div><h1 class="ttl" style="font-size:clamp(34px,6vw,56px)">${a.name}</h1>
       ${facts([[fmtNum(a.plays), a.plays === 1 ? 'listen' : 'listens'], [hours(a.seconds), 'listening time'], [fmtNum(a.albums.length), a.albums.length === 1 ? 'album' : 'albums'], [a.first ? fmtDate(a.first) : '-', 'first listen'], [a.last ? ago(a.last) : '-', 'last listen']])}${ed ? html`<div class="inline actions">${ed.editButton()}</div>` : ''}</div></div>
     ${ed ? ed.editPanel('artist', a) : ''}
@@ -29,7 +31,7 @@ function discList(a) {
 export async function albumPage(id, editHooks) {
   const [a, ed] = await Promise.all([get('album/' + id), state.me?.authed ? loadEdit() : null]);
   return { title: a.title, tint: a.image, back: ['/albums', tr('Albums')], body: html`
-    ${a.image ? html`<div class="banner" aria-hidden="true">${raw(imgTag(a.image, 1000))}</div>` : ''}
+    ${a.image ? html`<div class="banner" aria-hidden="true">${raw(imgTag(a.image, 640))}</div>` : ''}
     <div class="hero">${sleeve(a.id, a.title, a.image, 640)}<div><h1 class="ttl" style="font-size:clamp(32px,5.5vw,52px)">${a.title}</h1>
       <div style="margin-top:6px">${a.artists.map((x, i) => html`${i ? ', ' : ''}<a href="/artist/${x.id}" class="muted" style="font-size:20px;font-weight:600">${x.title}</a>`)}</div>
       ${facts([[fmtNum(a.plays), a.plays === 1 ? 'listen' : 'listens'], [hours(a.seconds), 'listening time'], [fmtNum(a.tracks.length), a.tracks.length === 1 ? 'track' : 'tracks'], [a.last ? ago(a.last) : '-', 'last played']])}${ed ? html`<div class="inline actions">${ed.editButton()}</div>` : ''}</div></div>
@@ -45,7 +47,7 @@ export function earlyPage(path, cover, known) {
   const artist = path.startsWith('/artist'), image = decodeURIComponent(id);
   const name = known || (artist || link.matches('.tile') ? link.querySelector('.t')?.lastChild?.textContent : '') || ''; // a row can be a song: its title is not that of the album
   return { early: true, title: name, tint: image, back: artist ? ['/artists', tr('Artists')] : ['/albums', tr('Albums')], body: html`
-    <div class="banner${artist ? ' ar' : ''}" aria-hidden="true">${raw(imgTag(image, 1000))}</div>
+    <div class="banner${artist ? ' ar' : ''}" aria-hidden="true">${raw(imgTag(image, 640))}</div>
     <div class="hero">${(artist ? avatar : sleeve)(0, name, image, 640)}<div aria-busy="true"><h1 class="ttl" style="font-size:${artist ? 'clamp(34px,6vw,56px)' : 'clamp(32px,5.5vw,52px)'}">${name || html`<span class="sk" style="width:220px;height:1em"></span>`}</h1>${artist ? '' : html`<div class="sk" style="width:140px;height:20px;margin-top:12px"></div>`}<div class="sk" style="width:260px;max-width:100%;height:44px;margin-top:22px"></div>${state.me?.authed ? html`<div class="inline actions" style="visibility:hidden"><button class="btn ghost" type="button">.</button></div>` : ''}</div></div>
     <div style="margin-top:38px">${Array.from({ length: 6 }, (_, i) => html`<div class="sk-row"><span class="sk"></span><span class="sk" style="height:16px;width:${60 - (i % 3) * 12}%"></span></div>`)}</div>` };
 }

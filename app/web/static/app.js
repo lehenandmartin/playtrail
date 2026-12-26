@@ -12,7 +12,7 @@ import { albumRail, $, PERIODS, WHEN, anim, ls, state, reduced, ic, userAvatar, 
 import { chartsPage, chartsFromUrl, setRanking, comparisonLabel } from './rankings.js';
 import { libraryPage } from './library.js';
 import { historyPage, bindDelete } from './history.js';
-import { artistPage, albumPage, earlyPage } from './detail.js';
+import { artistPage, albumPage, earlyPage, loadEdit } from './detail.js';
 import { yearPage, wrapCta, holdStrip, holdBanner } from './year.js';
 import { editionOf } from './wrapedition.js';
 import { followPointer, growFrom } from './wrappill.js';
@@ -1050,8 +1050,8 @@ async function start() {
     footer(state.me.version);
     syncPoll();
     const soft = document.documentElement.classList.contains('soft'); // after a new language: the same place on the page
-    if (soft) render(location.pathname, Number(document.documentElement.dataset.scroll), false, 0, { quiet: true }).finally(softIn);
-    else render(location.pathname);
+    const opened = soft ? render(location.pathname, Number(document.documentElement.dataset.scroll), false, 0, { quiet: true }).finally(softIn) : render(location.pathname);
+    opened.then(() => state.me.authed && loadEdit()).catch(() => {}); // after the first page, so it does not slow that one down
     pollNow();
     if (said) { if (state.me.authed) toast(said); else showLogin(said); }
   } catch (err) {
