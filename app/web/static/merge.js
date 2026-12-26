@@ -1,5 +1,5 @@
 // Merging with a look at both sides first, and the list of earlier merges, each of which can be undone.
-import { html, api, AuthError, fmtNum, plural, toast, confirmModal, sleeve, avatar } from './lib.js';
+import { html, api, AuthError, fmtNum, plural, toast, confirmModal, sleeve, avatar, dur } from './lib.js';
 import { tr, LOC } from './i18n.js';
 import { ic } from './ui.js';
 
@@ -9,8 +9,8 @@ const pic = (kind, x, size) => (kind === 'artist' ? avatar : sleeve)(x.id, x.nam
 /** Shows both sides and lets someone choose the name and the picture that stay. Resolves to false or { from, into, picture, albums }. */
 export async function askMerge(kind, a, b) {
   const p = await api(`merge/${kind}?a=${a}&b=${b}`), [x, y] = p.sides, keep = x.plays > y.plays ? 0 : 1;
-  const side = (s, i) => html`<label class="mside"><input class="vh" type="radio" name="keep" value="${i}" ${i === keep ? 'checked' : ''}>${pic(kind, s, 320)}<b>${s.name}</b>${s.sub ? html`<span>${s.sub}</span>` : ''}
-    <small>${plural(s.plays, 'listen', 'listens')} · ${kind === 'artist' ? plural(s.albums, 'album', 'albums') : plural(s.tracks, 'track', 'tracks')}</small></label>`;
+  const side = (s, i) => html`<label class="mside"><input class="vh" type="radio" name="keep" value="${i}" ${i === keep ? 'checked' : ''}>${kind === 'track' ? '' : pic(kind, s, 320)}<b>${s.name}</b>${s.sub && kind !== 'track' ? html`<span>${s.sub}</span>` : ''}
+    <small>${[plural(s.plays, 'listen', 'listens'), kind === 'artist' ? plural(s.albums, 'album', 'albums') : kind === 'album' ? plural(s.tracks, 'track', 'tracks') : dur(s.dur)].filter(Boolean).join(' · ')}</small></label>`;
   const pictures = x.image && y.image && x.image !== y.image;
   const body = html`<fieldset class="mgroup"><legend>${tr('Name to keep')}</legend><div class="msides">${p.sides.map(side)}</div></fieldset>
     ${pictures ? html`<fieldset class="mgroup"><legend>${tr('Picture to keep')}</legend><div class="mpics">${p.sides.map((s, i) => html`<label class="mpic"><input class="vh" type="radio" name="pic" value="${i}" ${i === keep ? 'checked' : ''} aria-label="${tr('Picture of {name}', { name: s.name })}">${pic(kind, s, 128)}</label>`)}</div></fieldset>` : ''}
@@ -32,7 +32,7 @@ export async function askMerge(kind, a, b) {
     const k = Number(dlg.querySelector('[name=keep]:checked').value), i = dlg.querySelector('[name=pic]:checked')?.value ?? k;
     return { from: p.sides[1 - k], into: p.sides[k], picture: Number(i) !== k, albums: Boolean(dlg.querySelector('[name=albums]')?.checked) };
   };
-  return confirmModal(tr(kind === 'artist' ? 'Merge these artists?' : 'Merge these albums?'), { okLabel: tr('Merge'), body, wire, read, wide: true });
+  return confirmModal(tr({ artist: 'Merge these artists?', album: 'Merge these albums?', track: 'Merge these tracks?' }[kind]), { okLabel: tr('Merge'), body, wire, read, wide: true });
 }
 
 const undoMerge = (id) => api(`merges/${id}/undo`, { method: 'POST' });
@@ -52,7 +52,7 @@ export async function mergeInto(kind, a, b, go) {
 const KIND = { artist: 'Artist', album: 'Album', track: 'Track' };
 const when = (ts) => { const d = new Date(ts * 1000); return d.toLocaleDateString(LOC, { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
 const row = (m, brief) => html`<div class="mrow" data-merge="${m.id}">${m.kind === 'track' ? html`<span class="mnote">${ic('music')}</span>` : pic(m.kind, { id: m.fromId, name: m.name, image: m.image }, 128)}
-  <div class="meta"><div class="t">${m.name}${brief ? '' : html` <span class="muted">→ ${m.into}</span>`}</div><div class="s">${[brief ? '' : tr(KIND[m.kind]), m.sub, plural(m.plays, 'listen', 'listens'), m.albums ? plural(m.albums, 'album', 'albums') : '', when(m.at)].filter(Boolean).join(' · ')}</div>
+  <div class="meta"><div class="t">${m.name}${brief && m.kind !== 'track' ? '' : html` <span class="muted">→ ${m.into}</span>`}</div><div class="s">${[brief && m.kind !== 'track' ? '' : tr(KIND[m.kind]), brief && m.kind === 'track' ? '' : m.sub, plural(m.plays, 'listen', 'listens'), m.albums ? plural(m.albums, 'album', 'albums') : '', when(m.at)].filter(Boolean).join(' · ')}</div>
   ${m.why ? html`<div class="s why">${m.first ? tr('First undo: {x}', { x: m.first }) : tr(m.why)}</div>` : ''}</div>
   <button class="btn ghost" type="button" data-undo ${m.why ? 'disabled' : ''} aria-label="${tr('Undo')}: ${m.name} → ${m.into}">${tr('Undo')}</button></div>`;
 

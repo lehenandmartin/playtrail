@@ -393,6 +393,9 @@ export default {
   'The earlier picture is no longer there': 'De vorige afbeelding is er niet meer',
   'This already has a picture': 'Hier staat al een afbeelding bij',
   // merging and undoing it
+  'Merge these tracks?': 'Deze nummers samenvoegen?',
+  'Tracks on this album': 'Nummers op dit album',
+  'Are two of them the same? Choose both.': 'Zijn er twee hetzelfde? Kies ze allebei.',
   'Same name': 'Zelfde naam',
   'Same title': 'Zelfde titel',
   'Similar name': 'Lijkt erop',

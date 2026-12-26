@@ -122,3 +122,61 @@ func TestMergeListAndUndoSurviveABackup(t *testing.T) {
 		t.Fatalf("Old has %d listens, want its own and the one from after the merge", plays)
 	}
 }
+
+// Two tracks on one album that have little in common by name: merge them, find it back under the album, undo it.
+func TestMergeTracksOnAnAlbum(t *testing.T) {
+	e, _, _ := curateEnv(t)
+	hdr := map[string]string{"X-Playtrail": "1", "Content-Type": "application/json"}
+	for i, l := range []store.Listen{{Album: "Tools", Track: "Tool 4", Duration: 10}, {Album: "Tools", Track: "Tool 4", Duration: 10}, {Album: "Tools", Track: "Tool 1", Duration: 238}, {Album: "Other", Track: "Else"}} {
+		l.Artists, l.TS = []string{"Maker"}, int64(1000+i*300)
+		if _, _, err := e.st.AddListen(l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := func(q, name string) (id int64) {
+		e.st.DB.QueryRow(q, name).Scan(&id)
+		return id
+	}
+	track := func(name string) int64 { return id(`SELECT id FROM tracks WHERE title=?`, name) }
+	keep, gone, other, album := track("Tool 4"), track("Tool 1"), track("Else"), id(`SELECT id FROM albums WHERE title=?`, "Tools")
+	call := func(method, path, body string, want int, out any) {
+		t.Helper()
+		rr := e.do(method, "/api/v1/"+path, strings.NewReader(body), hdr)
+		if rr.Code != want {
+			t.Fatalf("%s %s: %d %s", method, path, rr.Code, rr.Body)
+		}
+		if out != nil {
+			if err := json.Unmarshal(rr.Body.Bytes(), out); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	plays := func(id int64) (n int) {
+		e.st.DB.QueryRow(`SELECT count(*) FROM listens WHERE track_id=?`, id).Scan(&n)
+		return n
+	}
+	var look store.MergePreview
+	call("GET", "merge/track?a="+id64(keep)+"&b="+id64(gone), "", 200, &look)
+	if len(look.Sides) != 2 || look.Sides[0].Plays != 2 || look.Sides[1].Name != "Tool 1" || look.Sides[1].Dur != 238 {
+		t.Fatalf("preview %+v", look)
+	}
+	call("GET", "merge/track?a="+id64(keep)+"&b="+id64(other), "", 400, nil) // another album
+	call("POST", "tracks/"+id64(gone)+"/merge", `{"into":`+id64(other)+`}`, 400, nil)
+	var done struct{ Merge int64 }
+	call("POST", "tracks/"+id64(gone)+"/merge", `{"into":`+id64(keep)+`}`, 200, &done)
+	if _, _, err := e.st.AddListen(store.Listen{Artists: []string{"Maker"}, Album: "Tools", Track: "Tool 1", TS: 9000}); err != nil {
+		t.Fatal(err)
+	}
+	if n := plays(keep); n != 4 {
+		t.Fatalf("%d listens after merging and one more, want 4", n)
+	}
+	var list struct{ Items []store.MergeRow }
+	call("GET", "merges?kind=album&into="+id64(album), "", 200, &list)
+	if len(list.Items) != 1 || list.Items[0].Kind != "track" || list.Items[0].Name != "Tool 1" || list.Items[0].Into != "Tool 4" {
+		t.Fatalf("list %+v", list)
+	}
+	call("POST", "merges/"+id64(done.Merge)+"/undo", "{}", 200, nil)
+	if plays(keep) != 2 || plays(gone) != 2 {
+		t.Fatalf("after undo %d and %d listens, want 2 and 2", plays(keep), plays(gone))
+	}
+}

@@ -52,6 +52,7 @@ func (s *Server) routesAdmin(mux *http.ServeMux) {
 	w("POST /api/v1/artists/{id}/rename", s.rename("artist"))
 	w("POST /api/v1/albums/{id}/rename", s.rename("album"))
 	w("POST /api/v1/tracks/{id}/rename", s.rename("track"))
+	w("POST /api/v1/tracks/{id}/merge", s.merge("track"))
 	w("POST /api/v1/albums/{id}/merge", s.merge("album"))
 	mux.HandleFunc("GET /api/v1/duplicates", s.requireLogin(s.listDuplicates, false))
 	w("POST /api/v1/duplicates/merge", s.mergeDuplicates)

@@ -1025,13 +1025,13 @@ type MergeRow struct {
 	First  string `json:"first,omitempty"`  // the merge that has to be undone first
 }
 
-// Merges lists what was merged, newest first. into limits it to what went into one item.
+// Merges lists what was merged, newest first. into limits it to what went into one item; for an album that includes its tracks.
 func (s *Store) Merges(kind string, into int64, q string, limit, offset int) ([]MergeRow, error) {
 	rows, err := s.DB.Query(`SELECT m.id,m.kind,m.at,m.from_name,m.sub,m.from_image,m.from_id,
 		coalesce(CASE m.kind WHEN 'artist' THEN (SELECT name FROM artists WHERE id=m.into_id) WHEN 'album' THEN (SELECT title FROM albums WHERE id=m.into_id)
 			ELSE (SELECT title FROM tracks WHERE id=m.into_id) END, m.into_name),
 		m.into_id,m.plays,(SELECT count(*)-1 FROM merges x WHERE x.grp=m.id)
-		FROM merges m WHERE m.id=m.grp AND (?1=0 OR m.kind=?2 AND m.into_id=?1) AND (?3='' OR lgmatch(m.from_name,?3)<9 OR lgmatch(m.into_name,?3)<9)
+		FROM merges m WHERE m.id=m.grp AND (?1=0 OR m.kind=?2 AND m.into_id=?1 OR ?2='album' AND m.kind='track' AND m.into_id IN (SELECT id FROM tracks WHERE album_id=?1)) AND (?3='' OR lgmatch(m.from_name,?3)<9 OR lgmatch(m.into_name,?3)<9)
 		ORDER BY m.id DESC LIMIT ?4 OFFSET ?5`, into, kind, typed(q), limit, offset)
 	if err != nil {
 		return nil, err
@@ -1074,6 +1074,7 @@ type MergeSide struct {
 	Plays  int    `json:"plays"`
 	Albums int    `json:"albums"`
 	Tracks int    `json:"tracks"`
+	Dur    int    `json:"dur,omitempty"` // tracks: the length in seconds
 }
 
 // SharedAlbum is an album both artists have.
@@ -1093,7 +1094,7 @@ type MergePreview struct {
 func (s *Store) PreviewMerge(kind string, a, b int64) (MergePreview, error) {
 	p := MergePreview{Albums: []SharedAlbum{}}
 	k, ok := mergeTables[kind]
-	if !ok || kind == "track" || a == b {
+	if !ok || a == b {
 		return p, UserError("This is not possible")
 	}
 	tx, err := s.DB.Begin()
@@ -1107,7 +1108,13 @@ func (s *Store) PreviewMerge(kind string, a, b int64) (MergePreview, error) {
 		if kind == "album" {
 			counts = `0,(SELECT count(*) FROM tracks WHERE album_id=x.id)`
 		}
-		err := tx.QueryRow(`SELECT x.`+k.name+`,coalesce(x.image,''),`+counts+` FROM `+k.table+` x WHERE x.id=?`, id).Scan(&m.Name, &m.Image, &m.Albums, &m.Tracks)
+		args := []any{id}
+		q := `SELECT x.` + k.name + `,coalesce(x.image,''),` + counts + `,0 FROM ` + k.table + ` x WHERE x.id=?1`
+		if kind == "track" { // only with another track on the same album
+			q = `SELECT x.title,'',0,0,x.duration FROM tracks x WHERE x.id=?1 AND EXISTS (SELECT 1 FROM tracks a JOIN tracks b ON b.album_id=a.album_id WHERE a.id=?2 AND b.id=?3)`
+			args = append(args, a, b)
+		}
+		err := tx.QueryRow(q, args...).Scan(&m.Name, &m.Image, &m.Albums, &m.Tracks, &m.Dur)
 		if errors.Is(err, sql.ErrNoRows) {
 			return p, UserError(k.missing)
 		}
@@ -1123,6 +1130,9 @@ func (s *Store) PreviewMerge(kind string, a, b int64) (MergePreview, error) {
 		shared, err := sharedAlbums(tx, a, b)
 		p.Albums = append(p.Albums, shared...)
 		return p, err
+	}
+	if kind == "track" {
+		return p, nil
 	}
 	titles := map[string]bool{}
 	for i, id := range []int64{a, b} {

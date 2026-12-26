@@ -6,7 +6,7 @@ import (
 	"playtrail/internal/store"
 )
 
-// merge handles POST /api/v1/{artists,albums}/{id}/merge: the item in the address goes into the other one.
+// merge handles POST /api/v1/{artists,albums,tracks}/{id}/merge: the item in the address goes into the other one.
 func (s *Server) merge(kind string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var in struct {

@@ -814,6 +814,9 @@ export default {
   'The earlier picture is no longer there': 'L’image précédente n’existe plus',
   'This already has a picture': 'Il y a déjà une image',
   // merging and undoing it
+  'Merge these tracks?': 'Fusionner ces titres ?',
+  'Tracks on this album': 'Titres de cet album',
+  'Are two of them the same? Choose both.': 'Deux d’entre eux sont identiques ? Choisis les deux.',
   'Same name': 'Même nom',
   'Same title': 'Même titre',
   'Similar name': 'Nom proche',

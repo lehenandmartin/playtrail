@@ -1,5 +1,5 @@
 // "Edit" on artist and album pages: change the picture, rename, merge or split artists.
-import { html, api, AuthError, plural, toast, confirmModal, sleeve, avatar, morph, nudge } from './lib.js';
+import { html, api, AuthError, plural, toast, confirmModal, sleeve, avatar, morph, nudge, dur } from './lib.js';
 import { ic } from './app.js';
 import { seg, place, activate } from './seg.js';
 import { tr } from './i18n.js';
@@ -40,6 +40,8 @@ export function editPanel(kind, item) {
         <p>${tr(artist ? 'Is this the same artist as another one?' : 'Is this the same album as another one, for example the Deluxe Edition?')} ${tr('All listens move there, and so do new scrobbles with this spelling.')}</p>
         <label class="e-find">${ic('search')}<input class="field" id="e-q" placeholder="${tr(artist ? 'Search for the other artist' : 'Search for the other album')}" aria-label="${tr('Search for something to merge with')}" autocomplete="off"></label>
         <div class="list" id="e-hits" aria-live="polite"></div>
+        ${!artist && item.tracks?.length > 1 ? html`<div id="e-tracks" role="group" aria-label="${tr('Tracks on this album')}"><h4 class="e-sub">${tr('Tracks on this album')}</h4><p>${tr('Are two of them the same? Choose both.')}</p>
+          ${item.tracks.map((t) => html`<button class="row hit" type="button" data-track="${t.id}" aria-pressed="false"><span class="tkpick" aria-hidden="true">${ic('check')}</span><div class="meta"><div class="t">${t.title}</div></div><div class="r num">${t.count}×</div><div class="r num tklen">${dur(t.dur)}</div></button>`)}</div>` : ''}
         <div id="e-merged" hidden></div>
       </div>
       ${artist ? html`<form class="sheet-b" data-pane="split" id="e-split" role="tabpanel" hidden>
@@ -152,6 +154,7 @@ export function bindEdit(kind, item, { refresh, go }) {
   $('#e-search').addEventListener('click', () => call(() => api(path, { method: 'POST', body: { search: true } }), tr('New picture found'), refresh));
   $('#e-url').addEventListener('submit', (e) => { e.preventDefault(); picture({ url: e.target.url.value }, e.submitter); });
   $('#e-file').addEventListener('submit', (e) => { e.preventDefault(); picture(new FormData(e.target), e.submitter); }); // read the form before call() disables it: disabled fields are left out
+  const visit = (to) => { setInert(false); if (location.pathname === to) refresh(); else go(to); };
   // Merge tab: what may be the same comes first, typing replaces that with what was found
   const WHY = { name: () => tr(kind === 'artist' ? 'Same name' : 'Same title'), similar: () => tr(kind === 'artist' ? 'Similar name' : 'Similar title'), tracks: (r) => tr(r.same === 1 ? '1 track in common' : '{n} tracks in common', { n: r.same }) };
   const hit = (r) => html`<button class="row hit" type="button" data-into="${r.id}">${(kind === 'artist' ? avatar : sleeve)(r.id, r.title, r.image, 128)}<div class="meta"><div class="t">${r.title}</div><div class="s">${[r.why ? WHY[r.why](r) : '', r.sub, plural(r.count, 'play', 'plays')].filter(Boolean).join(' · ')}</div></div></button>`;
@@ -168,8 +171,18 @@ export function bindEdit(kind, item, { refresh, go }) {
   $('#e-hits').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-into]'); if (!b) return;
     b.disabled = true; // a double click must not ask twice
-    await mergeInto(kind, item.id, Number(b.dataset.into), (to) => { setInert(false); if (location.pathname === to) refresh(); else go(to); });
+    await mergeInto(kind, item.id, Number(b.dataset.into), visit);
     b.disabled = false;
+  });
+  let asking = false;
+  $('#e-tracks')?.addEventListener('click', async (e) => { // the second one you choose asks what stays
+    const b = e.target.closest('[data-track]'); if (!b || asking) return;
+    const press = (x, on) => x.setAttribute('aria-pressed', String(on));
+    press(b, b.getAttribute('aria-pressed') !== 'true');
+    const two = [...$('#e-tracks').querySelectorAll('[aria-pressed=true]')]; if (two.length < 2) return;
+    asking = true;
+    if (!(await mergeInto('track', Number(two[0].dataset.track), Number(two[1].dataset.track), () => visit(`/album/${item.id}`)))) press(b, false); // cancelled: the first one stays chosen
+    asking = false;
   });
   box.querySelector('[data-pane="name"]').addEventListener('submit', (e) => {
     const f = e.target.closest('.e-name'); if (!f) return;
