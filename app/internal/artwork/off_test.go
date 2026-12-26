@@ -1,6 +1,7 @@
 package artwork
 
 import (
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -77,5 +78,23 @@ func TestSwitchedOffSourcesAreNotAsked(t *testing.T) {
 	run()
 	if !strings.Contains(strings.Join(asked, " "), "/mb/") {
 		t.Fatalf("MusicBrainz is on again but was not asked: %v", asked)
+	}
+}
+
+// The queue per service is shared by all accounts, so one that switched a service off must not cause a pause for the others.
+func TestSwitchedOffIsNoFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte(`{}`)) }))
+	defer srv.Close()
+	hc := &http.Client{Transport: egress.Transport{}}
+	var l lane
+	var v struct{}
+	off := egress.To(egress.With(t.Context(), offGate{"deezer": true}), "deezer")
+	for range maxFails + 1 {
+		if err := l.get(off, hc, 0, srv.URL, &v); !errors.Is(err, egress.ErrOff) {
+			t.Fatalf("switched off, got %v", err)
+		}
+	}
+	if err := l.get(egress.To(egress.With(t.Context(), egress.Open{}), "deezer"), hc, 0, srv.URL, &v); err != nil {
+		t.Fatalf("the other account: %v", err)
 	}
 }
