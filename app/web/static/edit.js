@@ -3,7 +3,7 @@ import { html, api, forget, esc, AuthError, plural, toast, confirmModal, sleeve,
 import { ic } from './app.js';
 import { seg, place, activate } from './seg.js';
 import { tr } from './i18n.js';
-import { suggestBox, suggest, bindSuggest, forgetSuggestions, linksOff } from './pictures.js';
+import { suggestBox, suggest, bindSuggest, forgetSuggestions, linksOff, takePictures } from './pictures.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -28,7 +28,7 @@ export function editPanel(kind, item) {
         ${opt('image', 'Suggestions', suggestBox)}
         ${opt('refresh', 'Find automatically', html`<p>${tr('Playtrail looks for a picture online again.')}</p><button class="btn ghost" id="e-search" type="button">${ic('search')}${tr('Search again')}</button>`)}
         ${opt('link', 'From a link', html`<p id="e-urloff" hidden>${tr('This is switched off in Settings → Privacy')}</p><form class="inline" id="e-url"><input class="field" name="url" type="url" placeholder="https://…" aria-label="${tr('Link to a picture')}" required><button class="btn" type="submit">${tr('Use')}</button></form>`)}
-        ${opt('upload', 'From your computer', html`<form class="inline" id="e-file"><label class="btn ghost filebtn">${ic('clip')}<input class="vh" name="file" type="file" accept="image/png,image/jpeg,image/gif" required><span data-fname>${tr('Choose a picture')}</span></label><button class="btn" type="submit">${tr('Upload')}</button></form>`)}
+        ${opt('upload', 'From your computer', html`<form class="inline" id="e-file"><label class="btn ghost filebtn">${ic('clip')}<input class="vh" name="file" type="file" accept="image/png,image/jpeg,image/gif" required><span data-fname>${tr('Choose a picture')}</span></label><button class="btn" type="submit">${tr('Upload')}</button></form><p class="pic-tip">${tr('You can also paste a picture or drop it here.')}</p>`)}
       </div>
       <div class="sheet-b" data-pane="name" role="tabpanel" hidden>
         <p>${tr(artist ? 'Give this artist another name.' : 'Give this album or its tracks another name.')} ${tr('New scrobbles with the old spelling still end up here.')}</p>
@@ -113,7 +113,8 @@ export function bindEdit(kind, item, { refresh, go }) {
   };
   dropKey?.(); // the previous artist or album page's handler
   addEventListener('keydown', onKey);
-  dropKey = () => removeEventListener('keydown', onKey);
+  const ctl = new AbortController(); // for what listens to the whole page
+  dropKey = () => { removeEventListener('keydown', onKey); ctl.abort(); };
   tabs.addEventListener('click', (e) => {
     const b = e.target.closest('[data-etab]'); if (!b || b.classList.contains('on')) return;
     selectTab(b);
@@ -129,7 +130,9 @@ export function bindEdit(kind, item, { refresh, go }) {
     selectTab(next);
   });
   // Settings → Privacy may have pictures from a link switched off, also by the main user or on the server; the server checks it again
+  let noLinks = false;
   linksOff().then((off) => {
+    noLinks = off;
     if (!off) return;
     const form = box.querySelector('#e-url');
     form.closest('.e-opt').classList.add('off');
@@ -142,15 +145,23 @@ export function bindEdit(kind, item, { refresh, go }) {
     busy = true;
     const ctrls = [...box.querySelectorAll('.sheet-b button, .sheet-b input, .sheet-b textarea')].filter((c) => !c.disabled); // what is switched off stays off
     ctrls.forEach((c) => { c.disabled = true; });
-    try { await (btn ? morph(btn, fn, tr('Saved')) : fn()); setInert(false); toast(ok); await after(); }
+    try { await (btn ? morph(btn, fn, tr('Saved')) : fn()); setInert(false); if (typeof ok === 'function') ok(); else toast(ok); await after(); }
     catch (err) { if (!(err instanceof AuthError)) toast(err.message); } // an expired login opens the login screen by itself
     finally { busy = false; ctrls.forEach((c) => { c.disabled = false; }); }
   };
   const path = `image/${kind}/${item.id}`;
-  bindSuggest(sug, () => it, (id) => call(() => api(path, { method: 'POST', body: { suggestion: id } }).finally(() => forgetSuggestions(kind, item.id)), tr('Picture changed'), refresh));
+  /** Saves a picture; one tap or drop replaces the old one, so it can be undone. */
+  const picture = (body, btn) => {
+    let undo;
+    const back = () => api(path, { method: 'POST', body: { undo } }).then(() => { if (location.pathname === `/${kind}/${item.id}`) refresh(); }, (err) => { if (!(err instanceof AuthError)) toast(err.message); });
+    return call(async () => { ({ undo } = await api(path, { method: 'POST', body })); }, () => toast(tr('Picture changed'), undo ? { action: [tr('Undo'), back] } : {}), refresh, btn);
+  };
+  bindSuggest(sug, () => it, (id) => picture({ suggestion: id }).finally(() => forgetSuggestions(kind, item.id)));
+  const card = box.querySelector('.sheet-card');
+  takePictures(card, { mark: card, ready: () => !box.hidden && !busy && !box.querySelector('[data-pane="img"]').hidden, noLinks: () => noLinks, give: (body) => picture(body), signal: ctl.signal });
   $('#e-search').addEventListener('click', () => call(() => api(path, { method: 'POST', body: { search: true } }), tr('New picture found'), refresh));
-  $('#e-url').addEventListener('submit', (e) => { e.preventDefault(); call(() => api(path, { method: 'POST', body: { url: e.target.url.value } }), tr('Picture changed'), refresh, e.submitter); });
-  $('#e-file').addEventListener('submit', (e) => { e.preventDefault(); const body = new FormData(e.target); call(() => api(path, { method: 'POST', body }), tr('Picture changed'), refresh, e.submitter); }); // read the form before call() disables it: disabled fields are left out
+  $('#e-url').addEventListener('submit', (e) => { e.preventDefault(); picture({ url: e.target.url.value }, e.submitter); });
+  $('#e-file').addEventListener('submit', (e) => { e.preventDefault(); picture(new FormData(e.target), e.submitter); }); // read the form before call() disables it: disabled fields are left out
   const label = item.name || item.title;
   let t, seq = 0;
   $('#e-q').addEventListener('input', (e) => {

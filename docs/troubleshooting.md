@@ -53,7 +53,7 @@ After a large import, finding every cover can take a day, because the sources on
 
 **Skip** leaves an item for later. **Keep it like this** keeps the drawn cover, takes the item off the list and stops looking for it. A picture you chose yourself is never replaced automatically, also not by Navidrome.
 
-Suggestions come from the sources that are switched on under **Settings → Privacy**. They only get the name of the artist and album, and your server fetches the previews. The same suggestions are under **Edit** on the page of an artist or album.
+Suggestions come from the sources that are switched on under **Settings → Privacy**. They only get the name of the artist and album, and your server fetches the previews. The same suggestions are under **Edit** on the page of an artist or album, where you can also paste or drop a picture.
 
 ## Still stuck?
 

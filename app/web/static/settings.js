@@ -14,7 +14,7 @@ import { picker, wirePickers } from './ctxmenu.js';
 import { state, userAvatar, profileName, reveal, ls, ymd, betaTitle, foldSays, rewindYear, isNew, syncNews, sawNews } from './ui.js';
 import { calHook } from './history.js';
 import { timeHook } from './timepick.js';
-import { html, raw, api, apiDownload, dropPictures, AuthError, fmtNum, plural, fmtDate, ago, toast, confirmModal, checkUpdate, morph, nudge } from './lib.js';
+import { html, raw, api, apiDownload, dropPictures, dropZone, AuthError, fmtNum, plural, fmtDate, ago, toast, confirmModal, checkUpdate, morph, nudge } from './lib.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -162,14 +162,14 @@ export async function settingsPage() {
     ${stack('import', html`${winHead('import')}
       ${card('imp-card', 'Import', 'Bring in your history from another service. Listens already in Playtrail are skipped.', imp.length ? html`<form id="imp"><div class="inline">${picker('name="source"', tr('Source'), imp.map((i) => [i.id, i.name]))}
         ${filePick('multiple', 'Choose files')}<button class="btn" type="submit">${ic('inbox')}${tr('Import')}</button></div>
-        <p id="hint" class="note">${tr(imp[0].hint)}</p><div id="impout" class="muted" aria-live="polite"></div></form>` : bad('Import sources', importers.failed || tr('No sources found.')))}
+        <p id="hint" class="note">${tr(imp[0].hint)}</p><p class="note droptip">${tr('You can also drop the files here.')}</p><div id="impout" class="muted" aria-live="polite"></div></form>` : bad('Import sources', importers.failed || tr('No sources found.')))}
       ${card('exp-card', 'Export', 'All your listens in an open format, for a spreadsheet, another app or simply to keep.', html`<form id="exp"><div class="inline">${picker('name="format"', tr('Format'), [['csv', tr('Table (CSV)')], ['json', 'ListenBrainz (JSON)']])}<button class="btn ghost" type="submit">${ic('download')}${tr('Download')}</button></div></form>`)}
       ${card('bk-card', 'Backup', 'One file with your listens, settings and pictures. Navidrome and API keys are left out.', html`
       <form id="backup">${srow('Protect with a password', html`<button type="button" role="switch" class="tgl" id="bklock" aria-checked="false" aria-controls="bkpw" aria-label="${tr('Protect with a password')}"><i></i></button>`, 'Nobody can open the file without it, on your computer or in the cloud.', true)}
         <div id="bkpw" hidden><div class="sfields"><input class="field" type="password" name="password" placeholder="${tr('Password for this backup')}" aria-label="${tr('Password for this backup')}" autocomplete="new-password"><input class="field" type="password" name="again" placeholder="${tr('The same password again')}" aria-label="${tr('The same password again')}" autocomplete="new-password"></div>
           <p class="note">${tr('Keep it somewhere safe: without this password nobody can restore the backup, not even you.')}</p></div>
         <div class="inline"><button class="btn ghost" id="expbtn" type="submit">${ic('download')}${tr('Download backup')}</button></div></form>`)}
-      ${card('res-card', 'Restore', 'Replaces your current data. A copy is kept for up to 30 days.', html`<form id="restore"><div class="inline">${filePick('', 'Choose backup')}<button class="btn ghost danger-t" type="submit">${ic('upload')}${tr('Restore')}</button></div>
+      ${card('res-card', 'Restore', 'Replaces your current data. A copy is kept for up to 30 days.', html`<form id="restore"><div class="inline">${filePick('', 'Choose backup')}<button class="btn ghost danger-t" type="submit">${ic('upload')}${tr('Restore')}</button></div><p class="note droptip">${tr('You can also drop the backup here.')}</p>
         <div id="respw" hidden><div class="sfields"><input class="field" type="password" name="password" placeholder="${tr('Password of this backup')}" aria-label="${tr('Password of this backup')}" autocomplete="off"></div></div><div id="resout" class="muted" aria-live="polite"></div></form>`)}`)}`)}
     ${group('server', 'Server', html`
     ${people ? usersCard(people, card, bad) : ''}
@@ -295,6 +295,13 @@ export async function settingsPage() {
       e.preventDefault(); const format = e.target.format.value;
       act(e.target.querySelector('[type=submit]'), () => apiDownload('export/listens', 'playtrail-listens.' + format, { format }), tr('Downloaded'));
     });
+    /** Files dropped on a card are chosen, as with its button; importing or restoring still takes a click. */
+    const dropFiles = (f, many) => { if (f) dropZone(f.closest('.part'), { ready: () => !f.file.disabled, drop: (dt) => {
+      if ([...dt.items].some((i) => i.webkitGetAsEntry?.()?.isDirectory)) { toast(tr('Drop the files themselves, not the folder')); return; }
+      if (!many && dt.files.length > 1) { toast(tr('Drop one file')); return; }
+      f.file.files = dt.files; f.file.dispatchEvent(new Event('change'));
+    } }); };
+    dropFiles($('#imp'), true); dropFiles($('#restore'), false);
     const pwOf = (s) => s.normalize('NFC'); // é typed on another keyboard must stay the same password
     $('#bklock')?.addEventListener('click', (e) => {
       const on = e.currentTarget.getAttribute('aria-checked') !== 'true', f = $('#backup');

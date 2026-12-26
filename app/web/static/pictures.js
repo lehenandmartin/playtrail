@@ -1,6 +1,6 @@
 // Settings → Library → Pictures: choose a picture for everything that has none (or has the wrong one), one after the other.
 // The suggestions are also in the Edit window (edit.js). They come from this server; the browser never contacts the sources.
-import { html, api, AuthError, fmtNum, plural, toast, sleeve, avatar, nudge } from './lib.js';
+import { html, api, AuthError, fmtNum, plural, toast, sleeve, avatar, nudge, dropZone } from './lib.js';
 import { tr } from './i18n.js';
 import { ic, empty, reduced } from './ui.js';
 import { seg, place, activate } from './seg.js';
@@ -64,6 +64,31 @@ export function bindSuggest(box, item, pick) {
 export const forgetSuggestions = (kind, id) => found.delete(`${kind}/${id}`);
 
 /** Whether pictures from a link are allowed (Settings → Privacy); the server checks it again. */
+/** Paste or drop a picture, or a link to one, anywhere in window `box`; ready() says whether it may. give(body, file) saves it.
+ *  Returns the same for a chosen file and a typed link; link() is false when the text is not one. */
+export function takePictures(box, { mark, ready, noLinks, give, signal }) {
+  const file = (f) => {
+    if (!f || !ready()) return;
+    if (!/^image\/(png|jpeg|gif)$/.test(f.type)) { toast(tr('Choose a JPEG, PNG or GIF')); return; }
+    const body = new FormData(); body.append('file', f);
+    give(body, f);
+  };
+  const link = (text) => {
+    if (!ready() || !/^https?:\/\/\S+$/i.test(text)) return false;
+    if (noLinks()) toast(tr('Pictures from a link are switched off in Settings → Privacy.')); else give({ url: text });
+    return true;
+  };
+  document.addEventListener('paste', (e) => {
+    if (!box.isConnected || !ready()) return;
+    const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/'));
+    if (f) { e.preventDefault(); file(f); } else if (!e.target.matches?.('input, textarea') && link((e.clipboardData?.getData('text/plain') || '').trim())) e.preventDefault();
+  }, { signal });
+  dropZone(box, { mark, ready, links: true, signal, drop: (dt) => {
+    if (dt.files[0]) file(dt.files[0]); else link(dt.getData('text/uri-list').split('\n').find((l) => l && !l.startsWith('#'))?.trim() || '');
+  } });
+  return { file, link };
+}
+
 export const linksOff = () => api('privacy').then((p) => { const s = p.services.find((x) => x.id === 'link'); return Boolean(p.offline || p.by || s.by || !s.on); }, () => false);
 
 const art = (it, size) => (it.kind === 'artist' ? avatar(it.id, it.title, it.image, size) : sleeve(it.id, it.title, it.image, size));
@@ -204,19 +229,6 @@ export function openPictures({ all = false, done } = {}) {
       if (box.isConnected) { waiting.delete(k); comeBack(was, at); }
     } finally { waiting.delete(k); }
   }
-  function useFile(file) {
-    if (!cur || !file) return;
-    if (!/^image\/(png|jpeg|gif)$/.test(file.type)) { toast(tr('Choose a JPEG, PNG or GIF')); return; }
-    const body = new FormData(); body.append('file', file);
-    const url = URL.createObjectURL(file);
-    use(cur, body, url).finally(() => URL.revokeObjectURL(url));
-  }
-  function useLink(text) {
-    if (!cur || !/^https?:\/\/\S+$/i.test(text)) return false;
-    if (noLinks) toast(tr('Pictures from a link are switched off in Settings → Privacy.')); else use(cur, { url: text });
-    return true;
-  }
-
   function close() {
     if (box.classList.contains('out')) return;
     ctl.abort(); eye.disconnect(); app.inert = false; found.clear();
@@ -263,19 +275,10 @@ export function openPictures({ all = false, done } = {}) {
       if (card.dataset.view === 'item' && !wide()) { view('list'); rowOf(cur)?.focus(); } else close();
     } else if (e.key.toLowerCase() === 'z' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.target.matches?.('input') && undos.length) { e.preventDefault(); undos.at(-1)(); }
   });
-  on(document, 'paste', (e) => {
-    const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith('image/'));
-    if (file) { e.preventDefault(); useFile(file); } else if (!e.target.matches?.('input') && useLink((e.clipboardData?.getData('text/plain') || '').trim())) e.preventDefault();
-  });
   on(window, 'popstate', close); // the back button of a phone goes to another page
-  let deep = 0; // dragenter and dragleave also come from everything inside
-  on(box, 'dragenter', (e) => { e.preventDefault(); deep++; detail.classList.toggle('drop', Boolean(cur)); });
-  on(box, 'dragleave', () => { if (--deep <= 0) { deep = 0; detail.classList.remove('drop'); } });
-  on(box, 'dragover', (e) => e.preventDefault());
-  on(box, 'drop', (e) => {
-    e.preventDefault(); deep = 0; detail.classList.remove('drop');
-    const file = e.dataTransfer.files[0];
-    if (file) useFile(file); else useLink(e.dataTransfer.getData('text/uri-list').split('\n').find((l) => l && !l.startsWith('#'))?.trim() || '');
+  const { file: useFile, link: useLink } = takePictures(box, {
+    mark: detail, ready: () => Boolean(cur), noLinks: () => noLinks, signal: ctl.signal,
+    give: (body, file) => { const url = file ? URL.createObjectURL(file) : ''; use(cur, body, url).finally(() => URL.revokeObjectURL(url)); },
   });
 
   linksOff().then((off) => { noLinks = off; if (off && cur && box.isConnected) detail.querySelectorAll('.pic-own form *').forEach((c) => { c.disabled = true; }); });
