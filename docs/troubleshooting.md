@@ -36,7 +36,7 @@ http://YOUR-SERVER:4110/healthz
 | Nothing arrives from your Android phone | See [Troubleshooting for Android](android.md#troubleshooting). |
 | Every song appears twice | The same player probably reaches Playtrail in two ways, for example directly and through multi-scrobbler. Switch one off. |
 | Plays are on the wrong day | Set [`PLAYTRAIL_TZ`](configuration.md#login-and-storage) to your own time zone. |
-| An artist or song is listed under two names | Merge them under **Settings → Library**. |
+| An artist or song is listed under two names | Merge them under **Settings → Library**. From 0.6 on, you can undo this under **Merged earlier**. |
 | An import fails | See [If an import fails](importing.md#if-an-import-fails). |
 
 ## Pictures are missing

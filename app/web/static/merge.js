@@ -1,0 +1,85 @@
+// Merging with a look at both sides first, and the list of earlier merges, each of which can be undone.
+import { html, api, AuthError, fmtNum, plural, toast, confirmModal, sleeve, avatar } from './lib.js';
+import { tr, LOC } from './i18n.js';
+import { ic } from './ui.js';
+
+const oops = (e) => { if (!(e instanceof AuthError)) toast(e.message); };
+const pic = (kind, x, size) => (kind === 'artist' ? avatar : sleeve)(x.id, x.name, x.image, size);
+
+/** Shows both sides and lets someone choose the name and the picture that stay. Resolves to false or { from, into, picture, albums }. */
+export async function askMerge(kind, a, b) {
+  const p = await api(`merge/${kind}?a=${a}&b=${b}`), [x, y] = p.sides, keep = x.plays > y.plays ? 0 : 1;
+  const side = (s, i) => html`<label class="mside"><input class="vh" type="radio" name="keep" value="${i}" ${i === keep ? 'checked' : ''}>${pic(kind, s, 320)}<b>${s.name}</b>${s.sub ? html`<span>${s.sub}</span>` : ''}
+    <small>${plural(s.plays, 'listen', 'listens')} · ${kind === 'artist' ? plural(s.albums, 'album', 'albums') : plural(s.tracks, 'track', 'tracks')}</small></label>`;
+  const pictures = x.image && y.image && x.image !== y.image;
+  const body = html`<fieldset class="mgroup"><legend>${tr('Name to keep')}</legend><div class="msides">${p.sides.map(side)}</div></fieldset>
+    ${pictures ? html`<fieldset class="mgroup"><legend>${tr('Picture to keep')}</legend><div class="mpics">${p.sides.map((s, i) => html`<label class="mpic"><input class="vh" type="radio" name="pic" value="${i}" ${i === keep ? 'checked' : ''} aria-label="${tr('Picture of {name}', { name: s.name })}">${pic(kind, s, 128)}</label>`)}</div></fieldset>` : ''}
+    ${p.albums.length ? html`<label class="confirm-check malb"><input type="checkbox" name="albums" checked><span>${tr(p.albums.length === 1 ? 'Also merge the album both have' : 'Also merge the {n} albums both have', { n: fmtNum(p.albums.length) })}<small>${p.albums.slice(0, 4).map((s) => s.title).join(', ')}${p.albums.length > 4 ? ', …' : ''}</small></span></label>` : ''}
+    <p class="msum" aria-live="polite"></p>`;
+  const wire = (dlg) => {
+    let own = false; // a picture someone picked stays when the name changes
+    const sum = () => {
+      const s = p.sides[Number(dlg.querySelector('[name=keep]:checked').value)];
+      dlg.querySelector('.msum').textContent = tr('Together: {n} as "{name}".', { n: plural(x.plays + y.plays, 'listen', 'listens'), name: s.name }) + (p.same ? ' ' + tr(p.same === 1 ? '1 track is on both and becomes one.' : '{n} tracks are on both and become one.', { n: fmtNum(p.same) }) : '') + ' ' + tr('You can undo this later.');
+    };
+    dlg.addEventListener('change', (e) => {
+      if (e.target.name === 'pic') own = true;
+      if (e.target.name === 'keep') { const o = dlg.querySelector(`[name=pic][value="${e.target.value}"]`); if (o && !own) o.checked = true; sum(); }
+    });
+    sum();
+  };
+  const read = (dlg) => {
+    const k = Number(dlg.querySelector('[name=keep]:checked').value), i = dlg.querySelector('[name=pic]:checked')?.value ?? k;
+    return { from: p.sides[1 - k], into: p.sides[k], picture: Number(i) !== k, albums: Boolean(dlg.querySelector('[name=albums]')?.checked) };
+  };
+  return confirmModal(tr(kind === 'artist' ? 'Merge these artists?' : 'Merge these albums?'), { okLabel: tr('Merge'), body, wire, read, wide: true });
+}
+
+const undoMerge = (id) => api(`merges/${id}/undo`, { method: 'POST' });
+
+/** Merges two items after asking. go opens a page. */
+export async function mergeInto(kind, a, b, go) {
+  try {
+    const c = await askMerge(kind, a, b);
+    if (!c) return false;
+    const { merge } = await api(`${kind}s/${c.from.id}/merge`, { method: 'POST', body: { into: c.into.id, picture: c.picture, albums: c.albums } });
+    toast(tr('Merged "{a}" into "{b}"', { a: c.from.name, b: c.into.name }), { action: [tr('Undo'), () => undoMerge(merge).then(() => { toast(tr('Merge undone')); go(`/${kind}/${a}`); }, oops)] });
+    go(`/${kind}/${c.into.id}`);
+    return true;
+  } catch (e) { oops(e); return false; }
+}
+
+const KIND = { artist: 'Artist', album: 'Album', track: 'Track' };
+const when = (ts) => { const d = new Date(ts * 1000); return d.toLocaleDateString(LOC, { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
+const row = (m, brief) => html`<div class="mrow" data-merge="${m.id}">${m.kind === 'track' ? html`<span class="mnote">${ic('music')}</span>` : pic(m.kind, { id: m.fromId, name: m.name, image: m.image }, 128)}
+  <div class="meta"><div class="t">${m.name}${brief ? '' : html` <span class="muted">→ ${m.into}</span>`}</div><div class="s">${[brief ? '' : tr(KIND[m.kind]), m.sub, plural(m.plays, 'listen', 'listens'), m.albums ? plural(m.albums, 'album', 'albums') : '', when(m.at)].filter(Boolean).join(' · ')}</div>
+  ${m.why ? html`<div class="s why">${m.first ? tr('First undo: {x}', { x: m.first }) : tr(m.why)}</div>` : ''}</div>
+  <button class="btn ghost" type="button" data-undo ${m.why ? 'disabled' : ''} aria-label="${tr('Undo')}: ${m.name} → ${m.into}">${tr('Undo')}</button></div>`;
+
+/** Fills box with earlier merges: all, or those that went into one item (of). done runs after one was undone, with what came back. */
+export async function mergeList(box, { of, done, head = '' }) {
+  let items = [], more = false, q = '', turn = 0;
+  const load = async (add) => {
+    const mine = ++turn;
+    const d = await api(`merges?offset=${add ? items.length : 0}&q=${encodeURIComponent(q)}${of ? `&kind=${of.kind}&into=${of.id}` : ''}`);
+    if (mine !== turn) return;
+    items = add ? [...items, ...d.items] : d.items; more = d.more;
+    box.querySelector('.mrows').innerHTML = (items.length ? html`${items.map((m) => row(m, Boolean(of)))}${more ? html`<button class="btn ghost mmore" type="button">${tr('Load more')}</button>` : ''}` : html`<p class="muted">${tr(q ? 'No results found.' : 'Nothing merged yet.')}</p>`).__raw;
+    const find = box.querySelector('.e-find');
+    if (find && (more || q)) find.hidden = false;
+    if (of) box.hidden = !items.length;
+  };
+  box.innerHTML = html`${head}${of ? '' : html`<label class="e-find" hidden>${ic('search')}<input class="field" placeholder="${tr('Search by name')}" aria-label="${tr('Search by name')}" autocomplete="off"></label>`}<div class="mrows"></div>`.__raw;
+  let t;
+  box.querySelector('.e-find input')?.addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { q = e.target.value.trim(); load().catch(oops); }, 200); });
+  box.onclick = async (e) => { // not addEventListener: the same box is filled again
+    const btn = e.target.closest('button'); if (!btn || btn.disabled) return;
+    if (btn.matches('.mmore')) { btn.disabled = true; await load(true).catch((err) => { btn.disabled = false; oops(err); }); return; }
+    const m = items.find((i) => String(i.id) === btn.closest('[data-merge]')?.dataset.merge); if (!m) return;
+    if (!(await confirmModal(tr('Take "{a}" out of "{b}" again? Every listen goes back to the name it came in with. What you changed since then stays.', { a: m.name, b: m.into }), { okLabel: tr('Undo merge') }))) return;
+    btn.disabled = true;
+    try { const back = await undoMerge(m.id); toast(tr('Merge undone')); if (done) done(back); if (box.isConnected) await load(); }
+    catch (err) { btn.disabled = false; oops(err); }
+  };
+  await load();
+}

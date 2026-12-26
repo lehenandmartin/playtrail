@@ -287,24 +287,26 @@ function drop(t, box) {
 
 /** Accessible confirmation dialog replacing window.confirm(). With `check` (a text) it also has a box to tick; the answer is then false or { checked }. */
 export function confirmModal(msg, opts = {}) {
-  const { okLabel = tr('Confirm'), cancelLabel = tr('Cancel'), danger = false, check = '' } = typeof opts === 'string' ? { okLabel: opts } : opts;
+  const { okLabel = tr('Confirm'), cancelLabel = tr('Cancel'), danger = false, check = '', body = '', wire, read, wide = false } = typeof opts === 'string' ? { okLabel: opts } : opts;
   const opener = document.activeElement;
   return new Promise((resolve) => {
     const dlg = document.createElement('dialog');
-    dlg.className = 'confirm-dlg';
+    dlg.className = 'confirm-dlg' + (wide ? ' wide' : '');
     dlg.setAttribute('aria-labelledby', 'confirmMsg');
-    dlg.innerHTML = html`<p id="confirmMsg" class="confirm-msg">${msg}</p>${check ? html`<label class="confirm-check"><input type="checkbox"><span>${check}</span></label>` : ''}<div class="confirm-actions"><button type="button" class="btn ghost" value="cancel">${cancelLabel}</button><button type="button" class="${danger ? 'btn danger' : 'btn pri'}" value="ok">${okLabel}</button></div>`.__raw;
+    dlg.innerHTML = html`<p id="confirmMsg" class="confirm-msg">${msg}</p>${body}${check ? html`<label class="confirm-check"><input type="checkbox"><span>${check}</span></label>` : ''}<div class="confirm-actions"><button type="button" class="btn ghost" value="cancel">${cancelLabel}</button><button type="button" class="${danger ? 'btn danger' : 'btn pri'}" value="ok">${okLabel}</button></div>`.__raw;
     let settled = false;
     const done = (ok) => {
       if (settled) return;
       settled = true;
+      const value = ok && read ? read(dlg) : ok;
       dlg.classList.add('out');
-      setTimeout(() => { dlg.close(); dlg.remove(); opener?.focus?.(); resolve(ok && check ? { checked: dlg.querySelector('input').checked } : ok); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 140);
+      setTimeout(() => { dlg.close(); dlg.remove(); opener?.focus?.(); resolve(ok && check ? { checked: dlg.querySelector('input').checked } : value); }, matchMedia('(prefers-reduced-motion:reduce)').matches ? 0 : 140);
     };
     dlg.querySelector('[value="cancel"]').addEventListener('click', () => done(false));
     dlg.querySelector('[value="ok"]').addEventListener('click', () => done(true));
     dlg.addEventListener('cancel', (e) => { e.preventDefault(); done(false); });
     dlg.addEventListener('click', (e) => { if (e.target === dlg) done(false); });
+    wire?.(dlg);
     document.body.append(dlg);
     dlg.showModal();
     dlg.querySelector(danger ? '[value="cancel"]' : '[value="ok"]')?.focus();

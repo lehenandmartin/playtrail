@@ -4,6 +4,7 @@ import { SCHEMES, PALETTES, STYLES, style, setStyle, scheme, palette, setScheme,
 import { AMBIENTS, ambient, setAmbientPref } from './ambient.js';
 import { dupesCard, wireDupes } from './dupes.js';
 import { openPictures } from './pictures.js';
+import { mergeList } from './merge.js';
 import { usersCard, wireUsers } from './users.js';
 import { privacyCard, wirePrivacy } from './privacy.js';
 import { twoStepCard, ssoCard, devicesCard, wireAccount } from './account.js';
@@ -37,11 +38,11 @@ async function act(btn, fn, done) {
 
 const bad = (what, msg) => html`<div class="warn" role="alert"><div><b>${tr('{what} failed to load.', { what: tr(what) })}</b><div>${msg}</div></div><button class="btn ghost" type="button" data-reload>${tr('Try again')}</button></div>`;
 
-const CARD_IC = { 'tokens-card': 'key', 'nd-card': 'navidrome', 'img-card': 'image', 'imp-card': 'inbox', 'dup-card': 'copy', 'bk-card': 'box', 'view-card': 'palette', 'lang-card': 'globe', 'upd-card': 'refresh', 'apps-card': 'music', 'users-card': 'users', 'acc-card': 'user', 'priv-card': 'shield', 'look-card': 'search', 'conn-card': 'plug', 'tfa-card': 'lock', 'sso-card': 'link', 'dev-card': 'devices', 'exp-card': 'table', 'res-card': 'upload', 'pw-card': 'key', 'idp-card': 'link' };
+const CARD_IC = { 'tokens-card': 'key', 'nd-card': 'navidrome', 'img-card': 'image', 'imp-card': 'inbox', 'dup-card': 'copy', 'merged-card': 'clock', 'bk-card': 'box', 'view-card': 'palette', 'lang-card': 'globe', 'upd-card': 'refresh', 'apps-card': 'music', 'users-card': 'users', 'acc-card': 'user', 'priv-card': 'shield', 'look-card': 'search', 'conn-card': 'plug', 'tfa-card': 'lock', 'sso-card': 'link', 'dev-card': 'devices', 'exp-card': 'table', 'res-card': 'upload', 'pw-card': 'key', 'idp-card': 'link' };
 /** The menu: per group its parts as [section, title, icon, the cards it shows]. The Android app adds "This phone" to the group 'connect'. */
 const GROUPS = [
   ['you', 'You', [['account', 'Account', 'user', ['acc-card', 'pw-card', 'tfa-card', 'sso-card', 'dev-card']], ['privacy', 'Privacy', 'shield', ['priv-card', 'look-card', 'conn-card', 'idp-card']], ['display', 'Display', 'palette', ['view-card']], ['language', 'Language and format', 'globe', ['lang-card']]]],
-  ['connect', 'Music', [['connections', 'Connections', 'plug', ['tokens-card', 'nd-card', 'lb-card', 'fm-card']], ['library', 'Library', 'disc', ['dup-card', 'img-card', 'apps-card']], ['import', 'Import and backup', 'inbox', ['imp-card', 'exp-card', 'bk-card', 'res-card']]]],
+  ['connect', 'Music', [['connections', 'Connections', 'plug', ['tokens-card', 'nd-card', 'lb-card', 'fm-card']], ['library', 'Library', 'disc', ['dup-card', 'merged-card', 'img-card', 'apps-card']], ['import', 'Import and backup', 'inbox', ['imp-card', 'exp-card', 'bk-card', 'res-card']]]],
   ['server', 'Server', [['users', 'Users', 'users', ['users-card']], ['updates', 'Updates', 'refresh', ['upd-card']]]]];
 const SEC_OF = Object.fromEntries(GROUPS.flatMap(([, , xs]) => xs.flatMap(([sec, , , cards]) => cards.map((c) => [c, sec]))));
 const BETA = ['priv-card', 'tfa-card', 'sso-card', 'dev-card', 'lb-card', 'fm-card', 'exp-card']; // these cards say Beta behind their name
@@ -157,6 +158,7 @@ export async function settingsPage() {
       <div id="newtokenout" aria-live="polite"></div>` : bad('API keys', tokens.failed), Array.isArray(tokens) ? plural(tokens.length, 'key', 'keys') : 'Not working', { note: tr('Let an app send what you listen to'), alarm: !Array.isArray(tokens) })}`)}
     ${stack('library', html`${winHead('library')}
       ${card('dup-card', 'Duplicates', '', dupesCard)}
+      ${card('merged-card', 'Merged earlier', 'Every merge from version 0.6 on can be undone, also much later.', html`<div id="merged"></div>`)}
       ${card('img-card', 'Pictures', '', img.failed ? bad('Pictures', img.failed) : html`<p id="imgstate" aria-live="polite">${imgText(img)}</p>
       <div class="inline"><button class="btn" id="imgpick" type="button">${ic('image')}<span>${pickText(img)}</span></button><button class="btn ghost" id="imgretry" type="button">${ic('refresh')}${tr('Search again')}</button><button class="btn ghost" id="imgcheck" type="button">${ic('search')}${tr('Check covers')}</button></div>
       <p class="note">${tr('Runs in the background. "Check covers" looks for better covers for singles.')}</p>`)}
@@ -187,7 +189,9 @@ export async function settingsPage() {
     const root = [...document.querySelectorAll('.sset')].pop();
     reveal(root);
     const glide = wireLayout(root); wireNews(root, glide);
-    wireDupes(why);
+    const merged = () => mergeList(document.querySelector('#merged'), {}).catch((e) => { if (!(e instanceof AuthError)) document.querySelector('#merged').textContent = why(e); });
+    if (document.querySelector('#merged')) merged();
+    wireDupes(why, merged);
     wirePickers(root);
     wireUsers(act, refresh);
     wireAccount(act, refresh, me.username);

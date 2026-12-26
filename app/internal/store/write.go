@@ -67,7 +67,7 @@ func findOrCreateArtist(q execer, name, mbid string) (int64, error) {
 		}
 		return id, nil
 	}
-	r, err := q.Exec(`INSERT INTO artists(name,mbid) VALUES(?,?)`, name, nullStr(mbid))
+	r, err := q.Exec(`INSERT INTO artists(id,name,mbid) VALUES(`+nextID("artist")+`,?,?)`, name, nullStr(mbid))
 	if err != nil {
 		return 0, err
 	}
@@ -88,7 +88,7 @@ func (s *Store) FirstArtist(l Listen) (id int64, name string, ok bool) {
 	return id, names[0], ok
 }
 
-func findOrCreateAlbum(q execer, title, mbid string, artistID int64) (int64, error) {
+func findOrCreateAlbum(q execer, title, mbid string, artistID int64, added *[]credit) (int64, error) {
 	if mbid != "" {
 		var id int64
 		if q.QueryRow(`SELECT id FROM albums WHERE mbid=?`, mbid).Scan(&id) == nil {
@@ -104,7 +104,7 @@ func findOrCreateAlbum(q execer, title, mbid string, artistID int64) (int64, err
 		}
 		return id, nil
 	}
-	r, err := q.Exec(`INSERT INTO albums(title,mbid) VALUES(?,?)`, title, nullStr(mbid))
+	r, err := q.Exec(`INSERT INTO albums(id,title,mbid) VALUES(`+nextID("album")+`,?,?)`, title, nullStr(mbid))
 	if err != nil {
 		return 0, err
 	}
@@ -112,8 +112,29 @@ func findOrCreateAlbum(q execer, title, mbid string, artistID int64) (int64, err
 	if err := addAlias(q, "album", id, title, "scrobble", true); err != nil {
 		return 0, err
 	}
-	_, err = q.Exec(`INSERT OR IGNORE INTO album_artists(album_id,artist_id,is_primary) VALUES(?,?,1)`, id, artistID)
-	return id, err
+	return id, addCredit(q, credit{"owner", id, artistID}, 1, added)
+}
+
+// credit is a link between an artist and a track or album; "owner" is the artist a new album was made for.
+type credit struct {
+	kind       string
+	id, artist int64
+}
+
+// addCredit adds that link and puts it in added when it is new.
+func addCredit(q execer, c credit, primary int, added *[]credit) error {
+	add := `INSERT OR IGNORE INTO album_artists(album_id,artist_id,is_primary) VALUES(?,?,?)`
+	if c.kind == "track" {
+		add = `INSERT OR IGNORE INTO track_artists(track_id,artist_id,is_primary) VALUES(?,?,?)`
+	}
+	r, err := q.Exec(add, c.id, c.artist, primary)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n > 0 {
+		*added = append(*added, c)
+	}
+	return nil
 }
 
 func findOrCreateTrack(q execer, title, mbid string, albumID int64, dur int) (int64, error) {
@@ -129,10 +150,10 @@ func findOrCreateTrack(q execer, title, mbid string, albumID int64, dur int) (in
 		}
 		return id, nil
 	}
-	r, err := q.Exec(`INSERT INTO tracks(title,album_id,mbid,duration) VALUES(?,?,?,?)`, title, albumID, nullStr(mbid), dur)
+	r, err := q.Exec(`INSERT INTO tracks(id,title,album_id,mbid,duration) VALUES(`+nextID("track")+`,?,?,?,?)`, title, albumID, nullStr(mbid), dur)
 	if err != nil {
 		// recording MBID already used by another album's track: keep going without it
-		r, err = q.Exec(`INSERT INTO tracks(title,album_id,duration) VALUES(?,?,?)`, title, albumID, dur)
+		r, err = q.Exec(`INSERT INTO tracks(id,title,album_id,duration) VALUES(`+nextID("track")+`,?,?,?)`, title, albumID, dur)
 		if err != nil {
 			return 0, err
 		}
@@ -189,7 +210,8 @@ func resolve(tx *sql.Tx, l Listen) (int64, error) {
 			album = l.Track
 		}
 	}
-	albumID, err := findOrCreateAlbum(tx, album, l.AlbumMBID, owner)
+	var added []credit
+	albumID, err := findOrCreateAlbum(tx, album, l.AlbumMBID, owner, &added)
 	if err != nil {
 		return 0, err
 	}
@@ -202,14 +224,14 @@ func resolve(tx *sql.Tx, l Listen) (int64, error) {
 		if i == 0 {
 			p = 1
 		}
-		if _, err = tx.Exec(`INSERT OR IGNORE INTO track_artists(track_id,artist_id,is_primary) VALUES(?,?,?)`, trackID, id, p); err != nil {
+		if err = addCredit(tx, credit{"track", trackID, id}, p, &added); err != nil {
 			return 0, err
 		}
-		if _, err = tx.Exec(`INSERT OR IGNORE INTO album_artists(album_id,artist_id,is_primary) VALUES(?,?,0)`, albumID, id); err != nil {
+		if err = addCredit(tx, credit{"album", albumID, id}, 0, &added); err != nil {
 			return 0, err
 		}
 	}
-	return trackID, nil
+	return trackID, keepCredits(tx, trackID, added)
 }
 
 // AddListen stores a scrobble. added=false means it already existed (same track, same second).
@@ -247,6 +269,11 @@ func (s *Store) addListen(l Listen, window int64) (added bool, trackID int64, er
 		return false, 0, err
 	}
 	n, _ := res.RowsAffected()
+	if n > 0 {
+		if err := keepHeard(tx, trackID, l); err != nil {
+			return false, 0, err
+		}
+	}
 	return n > 0, trackID, tx.Commit()
 }
 
@@ -291,6 +318,9 @@ func (s *Store) AddListensBatch(listens []Listen, window int64) (added, invalid 
 		n, _ := res.RowsAffected()
 		if n > 0 {
 			added++
+			if err := keepHeard(tx, trackID, l); err != nil {
+				return 0, 0, err
+			}
 		}
 	}
 	if err := tx.Commit(); err != nil {

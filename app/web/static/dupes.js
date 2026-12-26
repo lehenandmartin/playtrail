@@ -1,16 +1,17 @@
 // Settings → Library → Duplicates: find artists, albums and tracks that are in the library twice, pick, merge.
-import { html, api, AuthError, fmtNum, plural, toast, confirmModal, nudge } from './lib.js';
+import { html, api, AuthError, fmtNum, plural, toast, confirmModal, nudge, sleeve, avatar } from './lib.js';
 import { tr } from './i18n.js';
 import { ic } from './app.js';
 
 const KINDS = [['artist', 'artists', 'Artists'], ['album', 'albums', 'Albums'], ['track', 'tracks', 'Tracks']];
 const group = (kind) => (g, i) => html`<div class="dup"><label class="dupon"><input type="checkbox" checked data-g="${i}" aria-label="${tr('Merge')}: ${g[0].name}"></label>
-  <div><div class="dupnames" role="radiogroup" aria-label="${tr('Name to keep')}">${g.map((it, j) => html`<label><input class="vh" type="radio" name="dup-${kind}-${i}" value="${j}" ${j ? '' : 'checked'}><span>${it.name} <span class="muted">(${fmtNum(it.plays)}×)</span></span></label>`)}</div>${g[0].sub ? html`<small class="muted">${g[0].sub}</small>` : ''}</div></div>`;
+  <div><div class="dupnames" role="radiogroup" aria-label="${tr('Name to keep')}">${g.map((it, j) => html`<label><input class="vh" type="radio" name="dup-${kind}-${i}" value="${j}" ${j ? '' : 'checked'}>${kind === 'track' ? '' : (kind === 'artist' ? avatar : sleeve)(it.id, it.name, it.image)}<span>${it.name} <span class="muted">(${fmtNum(it.plays)}×)</span></span></label>`)}</div>${g[0].sub ? html`<small class="muted">${g[0].sub}</small>` : ''}</div><button class="dupno" type="button" data-apart="${i}" data-kind="${kind}">${tr('Not the same')}</button></div>`;
 
 export const dupesCard = html`<p>${tr('Finds artists, albums and tracks that are in your library twice. You choose what gets merged.')}</p>
   <div class="inline"><button class="btn ghost" id="dupfind" type="button">${ic('search')}${tr('Find duplicates')}</button></div><div id="dupout" aria-live="polite"></div>`;
 
-export function wireDupes(why) {
+/** onMerge runs after something was merged. */
+export function wireDupes(why, onMerge) {
   const out = $('#dupout'), find = $('#dupfind');
   if (!out || !find) return;
   let found = null;
@@ -22,11 +23,26 @@ export function wireDupes(why) {
     out.innerHTML = (parts.length ? html`${parts.map(([kind, k, label]) => html`<div class="sub"><h4>${tr(label)} <span class="muted">${fmtNum(found[k].length)}</span></h4>
       <p class="muted">${tr('Choose the name to keep; the rest is merged into it with all listens.')}</p>
       <div class="duplist">${found[k].map(group(kind))}</div><button class="btn" type="button" data-merge="${kind}">${tr('Merge selected')}</button></div>`)}`
-      : html`<p style="margin-top:12px">${tr('No duplicate artists, albums or tracks found.')}</p>`).__raw;
+      : html`<p style="margin-top:12px">${tr('No duplicate artists, albums or tracks found.')}</p>`).__raw
+      + (found.hidden ? html`<p class="note">${tr(found.hidden === 1 ? '1 group is hidden because you said it is not the same.' : '{n} groups are hidden because you said they are not the same.', { n: fmtNum(found.hidden) })} <button class="linkbtn" type="button" data-again>${tr('Suggest them again')}</button></p>`.__raw : '');
   }
   find.addEventListener('click', () => { find.disabled = true; show().catch(fail).finally(() => { find.disabled = false; }); });
   out.addEventListener('change', (e) => { if (e.target.type === 'radio') e.target.closest('.dup').querySelector('[data-g]').checked = true; }); // choosing a name means merging it
   out.addEventListener('click', async (e) => {
+    const no = e.target.closest('[data-apart]');
+    if (e.target.closest('[data-again]')) { api('duplicates/apart', { method: 'POST', body: { reset: true } }).then(show).catch(fail); return; }
+    if (no) {
+      const { kind, apart: i } = no.dataset, ids = found[KINDS.find(([x]) => x === kind)[1]][i].map((it) => it.id), say = (undo) => api('duplicates/apart', { method: 'POST', body: { kind, ids, undo } });
+      no.disabled = true;
+      try {
+        await say(false);
+        const next = no.closest('.dup').nextElementSibling || no.closest('.dup').previousElementSibling;
+        no.closest('.dup').remove(); // in place: the rest of the list stays where it is
+        if (next) next.querySelector('[data-apart]').focus({ preventScroll: true }); else await show();
+        toast(tr('Will not be suggested again'), { action: [tr('Undo'), () => say(true).then(show).catch(fail)] });
+      } catch (err) { no.disabled = false; fail(err); }
+      return;
+    }
     const btn = e.target.closest('[data-merge]');
     if (!btn || btn.disabled) return;
     const [kind, k] = KINDS.find(([x]) => x === btn.dataset.merge);
@@ -35,11 +51,12 @@ export function wireDupes(why) {
       return [keep, ...ids.filter((id) => id !== keep)]; // the server keeps the first
     });
     if (!groups.length) { nudge(btn, tr('Select something first')); return; }
-    if (!(await confirmModal(tr('Merge {n} of {kind}? This can\'t be undone. A safety copy of your database stays on the server for up to 30 days.', { n: plural(groups.length, 'group', 'groups'), kind: tr(k) }), { okLabel: tr('Merge'), danger: true }))) return;
+    if (!(await confirmModal(tr('Merge {n} of {kind}? You can undo this later under "Merged earlier".', { n: plural(groups.length, 'group', 'groups'), kind: tr(k) }), { okLabel: tr('Merge') }))) return;
     btn.disabled = true;
     try {
       const r = await api('duplicates/merge', { method: 'POST', body: { kind, groups } });
       toast(r.skipped ? tr('{a} merged, {b} skipped.', { a: fmtNum(r.merged), b: fmtNum(r.skipped) }) : tr('{a} merged.', { a: fmtNum(r.merged) }));
+      onMerge?.();
       await show(); // merging artists can turn up new double albums, merging albums new double tracks
     } catch (err) { fail(err); btn.disabled = false; }
   });

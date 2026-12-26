@@ -270,3 +270,20 @@ dialog.confirm-dlg::backdrop{background:var(--scrim);-webkit-backdrop-filter:var
   .toast,.pop,.sheet:not([hidden])::before,.sheet:not([hidden]) .sheet-card,dialog.confirm-dlg{animation:fade .2s both!important}
   .sheet.out,.sheet.out .sheet-card,.pop.out,.toast.out,dialog.confirm-dlg.out{animation:none!important;opacity:0}
 }
+/* merging: both sides next to each other, and the list of earlier merges (merge.js) */
+dialog.confirm-dlg.wide{width:min(480px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto} .wide .confirm-msg{font:650 19px var(--display);letter-spacing:-.02em}
+.mgroup{margin:0 0 18px;padding:0;border:0;min-width:0} .mgroup legend{padding:0;margin-bottom:8px;font-size:13.5px;color:var(--text-2)}
+.msides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.mside{position:relative;display:flex;flex-direction:column;gap:2px;min-width:0;padding:12px;border-radius:var(--r-m);background:var(--fill);cursor:pointer;overflow-wrap:anywhere;transition:background var(--mid),box-shadow var(--mid)}
+.mside :is(.sl,.av){width:min(120px,100%);margin:0 0 8px} .mside b{font:600 15px/1.3 var(--text-f)} .mside span:not(.sl,.av){font-size:14px;color:var(--text-2)} .mside small{font-size:13px;color:var(--text-2);font-variant-numeric:tabular-nums}
+.mpics{display:flex;gap:12px} .mpic{position:relative;cursor:pointer;padding:4px;border-radius:calc(var(--r-cover) + 4px)} .mpic:has(.av){border-radius:50%} .mpic :is(.sl,.av){width:56px}
+:is(.mside,.mpic){box-shadow:inset 0 0 0 1.5px transparent} :is(.mside,.mpic):has(:checked){box-shadow:inset 0 0 0 1.5px var(--accent)} .mside:has(:checked){background:var(--fill-2)}
+:is(.mside,.mpic):has(:focus-visible){outline:2px solid var(--text);outline-offset:2px}
+@media (hover:hover){.mside:hover{background:var(--fill-2)}}
+.malb{align-items:flex-start} .malb input{margin-top:1px} .malb small{display:block;margin-top:2px;font-size:13px;color:var(--text-2);overflow-wrap:anywhere}
+.msum{margin:0 0 18px;font-size:14px;line-height:1.45;color:var(--text-2)}
+.mrow{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:.5px solid var(--line)} .mrow:last-child{border-bottom:0} .mrow :is(.sl,.av){width:44px}
+.mrow .meta{flex:1;min-width:0} .mrow .t,.mrow .s{white-space:normal;overflow-wrap:anywhere} .mrow .t{font:600 15px/1.35 var(--text-f)} .mrow .t .muted{font-weight:400} .mrow .s{font-size:13.5px;line-height:1.4;color:var(--text-2)} .mrow .why{color:var(--text)} .mrow .btn{flex:none;align-self:center}
+@media (max-width:600px){.mrow{flex-wrap:wrap}.mrow .meta{flex-basis:calc(100% - 56px)}.mrow .btn{margin-left:56px;min-height:40px}} /* the button under the text, in line with it */
+.mnote{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:var(--r-cover);background:var(--fill);color:var(--text-2)} .mnote .i{width:20px;height:20px}
+.mmore{margin-top:12px} #e-merged{border-top:.5px solid var(--line);padding-top:6px}

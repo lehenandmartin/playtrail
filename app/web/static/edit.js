@@ -1,9 +1,10 @@
 // "Edit" on artist and album pages: change the picture, rename, merge or split artists.
-import { html, api, forget, esc, AuthError, plural, toast, confirmModal, sleeve, avatar, morph, nudge } from './lib.js';
+import { html, api, esc, AuthError, plural, toast, confirmModal, sleeve, avatar, morph, nudge } from './lib.js';
 import { ic } from './app.js';
 import { seg, place, activate } from './seg.js';
 import { tr } from './i18n.js';
 import { suggestBox, suggest, bindSuggest, forgetSuggestions, linksOff, takePictures } from './pictures.js';
+import { mergeInto, mergeList } from './merge.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -39,6 +40,7 @@ export function editPanel(kind, item) {
         <p>${tr(artist ? 'Is this the same artist as another one?' : 'Is this the same album as another one, for example the Deluxe Edition?')} ${tr('All listens move there, and so do new scrobbles with this spelling.')}</p>
         <label class="e-find">${ic('search')}<input class="field" id="e-q" placeholder="${tr(artist ? 'Search for the other artist' : 'Search for the other album')}" aria-label="${tr('Search for something to merge with')}" autocomplete="off"></label>
         <div class="list" id="e-hits" aria-live="polite"></div>
+        <div id="e-merged" hidden></div>
       </div>
       ${artist ? html`<form class="sheet-b" data-pane="split" id="e-split" role="tabpanel" hidden>
         <p>${tr('Are there several artists in this one name? Put each name on its own line. New scrobbles with this name are split too.')}</p>
@@ -46,21 +48,6 @@ export function editPanel(kind, item) {
         <div><button class="btn" type="submit">${ic('copy')}${tr('Split')}</button></div></form>` : ''}
     </div>
   </div>`;
-}
-
-/** Merges once the toast goes away, so "Undo" can still stop it. Closing the tab sends it right away. */
-function laterMerge(path, into, msg, after) {
-  let sent = false;
-  const send = (keepalive = false) => {
-    if (sent) return;
-    sent = true;
-    removeEventListener('pagehide', onHide);
-    if (keepalive) { forget(); fetch('/api/v1/' + path, { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Playtrail': '1' }, body: JSON.stringify({ into }) }); return; }
-    api(path, { method: 'POST', body: { into } }).then(after, (err) => { if (!(err instanceof AuthError)) toast(err.message); });
-  };
-  const onHide = () => send(true);
-  addEventListener('pagehide', onHide);
-  toast(msg, { action: [tr('Undo'), () => { sent = true; removeEventListener('pagehide', onHide); toast(tr('Not merged')); }], onDrop: () => send() });
 }
 
 let dropKey;
@@ -90,6 +77,7 @@ export function bindEdit(kind, item, { refresh, go }) {
   const selectTab = (b) => {
     activate(tabs, b);
     box.querySelectorAll('[data-pane]').forEach((x) => { x.hidden = x.dataset.pane !== b.dataset.etab; });
+    if (b.dataset.etab === 'merge') mergeList($('#e-merged'), { of: { kind, id: item.id }, head: html`<h4 class="e-sub">${tr('Merged into this')}</h4>`, done: () => { setInert(false); refresh(); } }).catch(() => { /* the search above still works */ });
   };
   $('#editbtn').addEventListener('click', () => {
     clearTimeout(closing);
@@ -109,7 +97,7 @@ export function bindEdit(kind, item, { refresh, go }) {
   box.addEventListener('click', (e) => { if (e.target === box) shut(); });
   const onKey = (e) => {
     if (!box.isConnected) { setInert(false); removeEventListener('keydown', onKey); return; }
-    if (e.key === 'Escape' && !box.hidden) shut();
+    if (e.key === 'Escape' && !box.hidden && !document.querySelector('dialog[open]')) shut(); // a question on top closes first
   };
   dropKey?.(); // the previous artist or album page's handler
   addEventListener('keydown', onKey);
@@ -162,7 +150,6 @@ export function bindEdit(kind, item, { refresh, go }) {
   $('#e-search').addEventListener('click', () => call(() => api(path, { method: 'POST', body: { search: true } }), tr('New picture found'), refresh));
   $('#e-url').addEventListener('submit', (e) => { e.preventDefault(); picture({ url: e.target.url.value }, e.submitter); });
   $('#e-file').addEventListener('submit', (e) => { e.preventDefault(); picture(new FormData(e.target), e.submitter); }); // read the form before call() disables it: disabled fields are left out
-  const label = item.name || item.title;
   let t, seq = 0;
   $('#e-q').addEventListener('input', (e) => {
     clearTimeout(t);
@@ -178,12 +165,9 @@ export function bindEdit(kind, item, { refresh, go }) {
   });
   $('#e-hits').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-into]'); if (!b) return;
-    const name = b.querySelector('.t').textContent;
-    if (!(await confirmModal(tr('Merge "{a}" into "{b}"?', { a: label, b: name }), { okLabel: tr('Merge'), danger: true }))) return;
-    shut();
-    laterMerge(`${kind}s/${item.id}/merge`, Number(b.dataset.into), tr('Merged "{a}" into "{b}"', { a: label, b: name }), () => {
-      if (location.pathname === `/${kind}/${item.id}`) go(`/${kind}/` + b.dataset.into); // only if they are still looking at what is gone
-    });
+    b.disabled = true; // a double click must not ask twice
+    await mergeInto(kind, item.id, Number(b.dataset.into), (to) => { setInert(false); if (location.pathname === to) refresh(); else go(to); });
+    b.disabled = false;
   });
   box.querySelector('[data-pane="name"]').addEventListener('submit', (e) => {
     const f = e.target.closest('.e-name'); if (!f) return;

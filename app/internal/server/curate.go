@@ -167,26 +167,6 @@ func (s *Server) setImage(w http.ResponseWriter, r *http.Request) {
 	s.usePicture(w, kind, id, picture)
 }
 
-func (s *Server) mergeArtist(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Into int64 }
-	if !decode(w, r, &in) {
-		return
-	}
-	s.RestoreMu.RLock()
-	defer s.RestoreMu.RUnlock()
-	fromID := pathID(r)
-	oldImg := s.St.Image("artist", fromID)
-	if err := s.St.MergeArtists(fromID, in.Into); err != nil {
-		s.curateErr(w, "merge artists", err)
-		return
-	}
-	if oldImg != "" && s.Art != nil {
-		s.St.DeleteUnreferencedImage(s.Art.Dir, oldImg)
-	}
-	s.Changed()
-	jsonOK(w, map[string]any{"ok": true, "into": in.Into})
-}
-
 // rename handles POST /api/v1/{artists,albums,tracks}/{id}/rename.
 func (s *Server) rename(kind string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

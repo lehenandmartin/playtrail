@@ -128,7 +128,7 @@ func (s *Store) Image(kind string, id int64) string {
 	return img
 }
 
-// DeleteUnreferencedImage removes cached image files for ids no longer referenced by any artist or album.
+// DeleteUnreferencedImage removes cached image files for ids no longer referenced by any artist or album, nor by a merge that can be undone.
 func (s *Store) DeleteUnreferencedImage(dir string, ids ...string) {
 	if dir == "" {
 		return
@@ -138,7 +138,8 @@ func (s *Store) DeleteUnreferencedImage(dir string, ids ...string) {
 			continue
 		}
 		var refs int
-		if s.DB.QueryRow(`SELECT (SELECT count(*) FROM artists WHERE image=?) + (SELECT count(*) FROM albums WHERE image=?) + (SELECT count(*) FROM settings WHERE k='avatar' AND v=?)`, img, img, img).Scan(&refs) == nil && refs == 0 {
+		if s.DB.QueryRow(`SELECT (SELECT count(*) FROM artists WHERE image=?) + (SELECT count(*) FROM albums WHERE image=?) + (SELECT count(*) FROM settings WHERE k='avatar' AND v=?)
+			+ (SELECT count(*) FROM merges WHERE from_image=? OR into_image=?)`, img, img, img, img, img).Scan(&refs) == nil && refs == 0 {
 			_ = os.RemoveAll(filepath.Join(dir, img[:2], img))
 		}
 	}

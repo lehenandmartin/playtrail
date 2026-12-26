@@ -176,26 +176,6 @@ func (s *Server) deleteListen(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, map[string]any{"ok": true})
 }
 
-func (s *Server) mergeAlbum(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Into int64 }
-	if !decode(w, r, &in) {
-		return
-	}
-	s.RestoreMu.RLock()
-	defer s.RestoreMu.RUnlock()
-	fromID := pathID(r)
-	oldImg := s.St.Image("album", fromID)
-	if err := s.St.MergeAlbums(fromID, in.Into); err != nil {
-		s.curateErr(w, "merge albums", err)
-		return
-	}
-	if oldImg != "" && s.Art != nil {
-		s.St.DeleteUnreferencedImage(s.Art.Dir, oldImg)
-	}
-	s.Changed()
-	jsonOK(w, map[string]any{"ok": true, "into": in.Into})
-}
-
 // Month boundaries follow the server's listening timezone, including DST.
 func (s *Server) apiYearMonth(w http.ResponseWriter, r *http.Request) {
 	y, m := qInt(r, "y", 0), qInt(r, "m", 0)

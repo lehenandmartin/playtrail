@@ -1,6 +1,11 @@
 package server
 
-import "net/http"
+import (
+	"net/http"
+	"slices"
+
+	"playtrail/internal/store"
+)
 
 // listDuplicates shows what looks double, so the owner can pick what to merge.
 func (s *Server) listDuplicates(w http.ResponseWriter, r *http.Request) {
@@ -23,8 +28,7 @@ func (s *Server) mergeDuplicates(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	merge := map[string]func(from, into int64) error{"artist": s.St.MergeArtists, "album": s.St.MergeAlbums, "track": s.St.MergeTracks}[in.Kind]
-	if merge == nil || len(in.Groups) == 0 || len(in.Groups) > 1000 {
+	if !slices.Contains([]string{"artist", "album", "track"}, in.Kind) || len(in.Groups) == 0 || len(in.Groups) > 1000 {
 		jsonErr(w, 400, "This is not possible")
 		return
 	}
@@ -42,22 +46,41 @@ func (s *Server) mergeDuplicates(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		for _, from := range g[1:] {
-			img := ""
-			if in.Kind != "track" {
-				img = s.St.Image(in.Kind, from)
-			}
-			if err := merge(from, g[0]); err != nil {
+			if _, err := s.St.Merge(in.Kind, from, g[0], store.MergeOptions{}); err != nil {
 				skipped++
 				continue
 			}
 			merged++
-			if img != "" && s.Art != nil {
-				s.St.DeleteUnreferencedImage(s.Art.Dir, img)
-			}
 		}
 	}
 	if merged > 0 {
 		s.Changed()
 	}
 	jsonOK(w, map[string]any{"merged": merged, "skipped": skipped})
+}
+
+// notDuplicates remembers that a group is not the same thing (undo takes that back), or with reset suggests everything again.
+func (s *Server) notDuplicates(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Kind  string
+		IDs   []int64
+		Undo  bool
+		Reset bool
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	s.RestoreMu.RLock()
+	defer s.RestoreMu.RUnlock()
+	var err error
+	if in.Reset {
+		err = s.St.ForgetNotDupes()
+	} else {
+		err = s.St.NotDupes(in.Kind, in.IDs, in.Undo)
+	}
+	if err != nil {
+		s.curateErr(w, "not duplicates", err)
+		return
+	}
+	jsonOK(w, map[string]any{"ok": true})
 }

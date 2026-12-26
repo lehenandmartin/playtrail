@@ -50,3 +50,70 @@ func TestDuplicatesListAndMerge(t *testing.T) {
 		t.Fatalf("unknown kind: %d", rr.Code)
 	}
 }
+
+// Merging from the edit window: the look beforehand, the list, a backup in between, and undoing it.
+func TestMergeListAndUndoSurviveABackup(t *testing.T) {
+	e, _, _ := curateEnv(t)
+	hdr := map[string]string{"X-Playtrail": "1", "Content-Type": "application/json"}
+	for i, a := range []string{"Old", "New"} {
+		if _, _, err := e.st.AddListen(store.Listen{Artists: []string{a}, Album: "Shared", Track: "Tune", TS: int64(1000 + i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := func(name string) (id int64) {
+		e.st.DB.QueryRow(`SELECT id FROM artists WHERE name=?`, name).Scan(&id)
+		return id
+	}
+	from, into := id("Old"), id("New")
+	call := func(method, path, body string, want int, out any) {
+		t.Helper()
+		rr := e.do(method, "/api/v1/"+path, strings.NewReader(body), hdr)
+		if rr.Code != want {
+			t.Fatalf("%s %s: %d %s", method, path, rr.Code, rr.Body)
+		}
+		if out != nil {
+			if err := json.Unmarshal(rr.Body.Bytes(), out); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var look store.MergePreview
+	call("GET", "merge/artist?a="+id64(from)+"&b="+id64(into), "", 200, &look)
+	if len(look.Sides) != 2 || look.Sides[0].Name != "Old" || len(look.Albums) != 1 {
+		t.Fatalf("preview %+v", look)
+	}
+	call("GET", "merge/artist?a=1&b=1", "", 400, nil)
+	var done struct{ Merge int64 }
+	call("POST", "artists/"+id64(from)+"/merge", `{"into":`+id64(into)+`,"albums":true}`, 200, &done)
+	if _, _, err := e.st.AddListen(store.Listen{Artists: []string{"Old"}, Album: "Shared", Track: "Tune", TS: 2000}); err != nil {
+		t.Fatal(err)
+	}
+	call("POST", "duplicates/apart", `{"kind":"artist","ids":[1,2]}`, 200, nil)
+
+	backup := append([]byte(nil), e.do("POST", "/api/v1/export", nil, hdr).Body.Bytes()...)
+	e.st.DB.Exec(`DELETE FROM merges; DELETE FROM merge_items; DELETE FROM heard_as; DELETE FROM not_dupes`)
+	if rr := upload(e, "/api/v1/restore", backup); rr.Code != 200 {
+		t.Fatalf("restore: %d %s", rr.Code, rr.Body)
+	}
+	if apart := 0; e.st.DB.QueryRow(`SELECT count(*) FROM not_dupes`).Scan(&apart) != nil || apart != 1 {
+		t.Fatalf("told apart: %d", apart)
+	}
+	var list struct {
+		Items []store.MergeRow
+		More  bool
+	}
+	call("GET", "merges?kind=artist&into="+id64(into), "", 200, &list)
+	if len(list.Items) != 1 || list.More || list.Items[0].ID != done.Merge || list.Items[0].Albums != 1 {
+		t.Fatalf("list %+v", list)
+	}
+	if rr := e.do("POST", "/api/v1/merges/"+id64(done.Merge)+"/undo", nil, nil); rr.Code != 403 {
+		t.Fatalf("without the app header: %d", rr.Code)
+	}
+	call("POST", "merges/"+id64(done.Merge)+"/undo", "{}", 200, nil)
+	call("POST", "merges/"+id64(done.Merge)+"/undo", "{}", 400, nil)
+	var plays int
+	e.st.DB.QueryRow(`SELECT sum(s.plays) FROM track_artists x JOIN track_stats s ON s.track_id=x.track_id WHERE x.artist_id=?`, from).Scan(&plays)
+	if plays != 2 || id("Old") != from {
+		t.Fatalf("Old has %d listens, want its own and the one from after the merge", plays)
+	}
+}

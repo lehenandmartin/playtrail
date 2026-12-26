@@ -47,14 +47,18 @@ func (s *Server) routesAdmin(mux *http.ServeMux) {
 	w("POST /api/v1/export/listens", s.exportListens)
 	w("POST /api/v1/restore", s.restore)
 	w("POST /api/v1/image/{kind}/{id}", s.setImage)
-	w("POST /api/v1/artists/{id}/merge", s.mergeArtist)
+	w("POST /api/v1/artists/{id}/merge", s.merge("artist"))
 	w("POST /api/v1/artists/{id}/split", s.splitArtist)
 	w("POST /api/v1/artists/{id}/rename", s.rename("artist"))
 	w("POST /api/v1/albums/{id}/rename", s.rename("album"))
 	w("POST /api/v1/tracks/{id}/rename", s.rename("track"))
-	w("POST /api/v1/albums/{id}/merge", s.mergeAlbum)
+	w("POST /api/v1/albums/{id}/merge", s.merge("album"))
 	mux.HandleFunc("GET /api/v1/duplicates", s.requireLogin(s.listDuplicates, false))
 	w("POST /api/v1/duplicates/merge", s.mergeDuplicates)
+	w("POST /api/v1/duplicates/apart", s.notDuplicates)
+	mux.HandleFunc("GET /api/v1/merge/{kind}", s.requireLogin(s.previewMerge, false))
+	mux.HandleFunc("GET /api/v1/merges", s.requireLogin(s.listMerges, false))
+	w("POST /api/v1/merges/{id}/undo", s.undoMerge)
 	w("DELETE /api/v1/listens/{track}/{ts}", s.deleteListen)
 	w("POST /api/v1/password", s.changeOwnPassword)
 	mux.HandleFunc("GET /api/v1/sessions", s.requireLogin(s.listSessions, false))
@@ -203,12 +207,17 @@ var tableCols = map[string]string{
 	"links":         "kind,item_id,spotify,tidal,apple_music",
 	"artist_splits": "key,names",
 	"album_years":   "album_id,year",
+	"merges":        "id,grp,at,kind,from_id,into_id,from_name,into_name,sub,plays,from_image,into_image,data",
+	"merge_items":   "merge_id,kind,item_id,kept",
+	"heard_as":      "track_id,ts,sent",
+	"later_credits": "kind,item_id,artist_id",
+	"not_dupes":     "kind,a,b",
 }
 
 var restoreTables = []string{"artists", "albums", "tracks", "track_artists", "album_artists", "aliases", "listens", "settings", "links"}
 
 // optionalTables may be missing in older back-ups; they are emptied and refilled only when present.
-var optionalTables = []string{"artist_splits", "album_years"}
+var optionalTables = []string{"artist_splits", "album_years", "merges", "merge_items", "heard_as", "later_credits", "not_dupes"}
 
 // resetTables hold state that points at the old data and must not survive a restore.
 var resetTables = []string{"playing", "image_tries", "relay_queue", "unplayed"}

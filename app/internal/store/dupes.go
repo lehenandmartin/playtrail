@@ -1,7 +1,6 @@
 package store
 
 import (
-	"errors"
 	"regexp"
 	"sort"
 	"strings"
@@ -14,6 +13,7 @@ import (
 type DupeItem struct {
 	ID    int64  `json:"id"`
 	Name  string `json:"name"`
+	Image string `json:"image,omitempty"`
 	Sub   string `json:"sub"`
 	Plays int    `json:"plays"`
 }
@@ -23,6 +23,7 @@ type Dupes struct {
 	Artists [][]DupeItem `json:"artists"`
 	Albums  [][]DupeItem `json:"albums"`
 	Tracks  [][]DupeItem `json:"tracks"`
+	Hidden  int          `json:"hidden"` // groups left out because someone said they are not the same
 }
 
 var (
@@ -55,20 +56,20 @@ func trackKey(title string) string {
 func (s *Store) FindDuplicates() (Dupes, error) {
 	var d Dupes
 	var err error
-	if d.Artists, err = s.dupeGroups(`SELECT a.id, a.name, '', coalesce((SELECT sum(ts.plays) FROM track_artists ta
+	if d.Artists, err = s.dupeGroups("artist", &d.Hidden, `SELECT a.id, a.name, '', coalesce(a.image,''), coalesce((SELECT sum(ts.plays) FROM track_artists ta
 		JOIN track_stats ts ON ts.track_id=ta.track_id WHERE ta.artist_id=a.id),0) FROM artists a`,
 		func(name, _ string) string { return artistKey(name) }); err != nil {
 		return d, err
 	}
-	if d.Albums, err = s.dupeGroups(`SELECT b.id, b.title,
-		coalesce((SELECT group_concat(name, ', ') FROM (SELECT ar.name FROM album_artists x JOIN artists ar ON ar.id=x.artist_id WHERE x.album_id=b.id ORDER BY ar.id)),''),
+	if d.Albums, err = s.dupeGroups("album", &d.Hidden, `SELECT b.id, b.title,
+		coalesce((SELECT group_concat(name, ', ') FROM (SELECT ar.name FROM album_artists x JOIN artists ar ON ar.id=x.artist_id WHERE x.album_id=b.id ORDER BY ar.id)),''), coalesce(b.image,''),
 		coalesce((SELECT sum(ts.plays) FROM tracks t JOIN track_stats ts ON ts.track_id=t.id WHERE t.album_id=b.id),0)
 		FROM albums b WHERE b.various=0`,
 		func(title, artists string) string { return artists + "\x00" + dupeKey(title) }); err != nil {
 		return d, err
 	}
-	d.Tracks, err = s.dupeGroups(`SELECT t.id, t.title, t.album_id||'|'||b.title||' · '||coalesce((SELECT group_concat(name, ', ') FROM
-		(SELECT ar.name FROM track_artists x JOIN artists ar ON ar.id=x.artist_id WHERE x.track_id=t.id ORDER BY x.is_primary DESC, ar.id)),''),
+	d.Tracks, err = s.dupeGroups("track", &d.Hidden, `SELECT t.id, t.title, t.album_id||'|'||b.title||' · '||coalesce((SELECT group_concat(name, ', ') FROM
+		(SELECT ar.name FROM track_artists x JOIN artists ar ON ar.id=x.artist_id WHERE x.track_id=t.id ORDER BY x.is_primary DESC, ar.id)),''), coalesce(b.image,''),
 		coalesce((SELECT plays FROM track_stats WHERE track_id=t.id),0) FROM tracks t JOIN albums b ON b.id=t.album_id`,
 		func(title, sub string) string { return sub[:strings.IndexByte(sub, '|')] + "\x00" + trackKey(title) })
 	for _, g := range d.Tracks { // the album id was only there to group by
@@ -79,8 +80,13 @@ func (s *Store) FindDuplicates() (Dupes, error) {
 	return d, err
 }
 
-// dupeGroups runs q (id, name, sub, plays) and groups the rows on key; an empty key never groups.
-func (s *Store) dupeGroups(q string, key func(name, sub string) string) ([][]DupeItem, error) {
+// dupeGroups runs q (id, name, sub, image, plays) and groups the rows on key; an empty key never groups. What someone
+// said is not the same never ends up in one group; hidden counts the groups that are gone because of that.
+func (s *Store) dupeGroups(kind string, hidden *int, q string, key func(name, sub string) string) ([][]DupeItem, error) {
+	apart, err := s.notDupes(kind)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.DB.Query(q)
 	if err != nil {
 		return nil, err
@@ -89,7 +95,7 @@ func (s *Store) dupeGroups(q string, key func(name, sub string) string) ([][]Dup
 	byKey := map[string][]DupeItem{}
 	for rows.Next() {
 		var it DupeItem
-		if err := rows.Scan(&it.ID, &it.Name, &it.Sub, &it.Plays); err != nil {
+		if err := rows.Scan(&it.ID, &it.Name, &it.Sub, &it.Image, &it.Plays); err != nil {
 			return nil, err
 		}
 		if k := key(it.Name, it.Sub); k != "" && !strings.HasSuffix(k, "\x00") {
@@ -105,7 +111,11 @@ func (s *Store) dupeGroups(q string, key func(name, sub string) string) ([][]Dup
 			continue
 		}
 		sort.Slice(g, func(i, j int) bool { return g[i].Plays > g[j].Plays || g[i].Plays == g[j].Plays && g[i].ID < g[j].ID })
-		out = append(out, g)
+		groups := splitApart(g, apart)
+		if len(groups) == 0 {
+			*hidden++
+		}
+		out = append(out, groups...)
 	}
 	total := func(g []DupeItem) (n int) {
 		for _, it := range g {
@@ -122,25 +132,85 @@ func (s *Store) dupeGroups(q string, key func(name, sub string) string) ([][]Dup
 	return out, nil
 }
 
-// MergeTracks moves the listens, credits and spellings of track `from` into `into` (same album) and removes `from`.
-func (s *Store) MergeTracks(from, into int64) error {
-	if from == into {
-		return errors.New("choose another track")
+type idPair [2]int64
+
+func pair(a, b int64) idPair { return idPair{min(a, b), max(a, b)} }
+
+func (s *Store) notDupes(kind string) (map[idPair]bool, error) {
+	rows, err := s.DB.Query(`SELECT a,b FROM not_dupes WHERE kind=?`, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[idPair]bool{}
+	for rows.Next() {
+		var p idPair
+		if err := rows.Scan(&p[0], &p[1]); err != nil {
+			return nil, err
+		}
+		out[p] = true
+	}
+	return out, rows.Err()
+}
+
+// splitApart divides a group so that no two in it were told apart. What is left alone is no double any more.
+func splitApart(g []DupeItem, apart map[idPair]bool) (out [][]DupeItem) {
+	if len(apart) == 0 {
+		return [][]DupeItem{g}
+	}
+	var groups [][]DupeItem
+next:
+	for _, it := range g {
+	group:
+		for i, have := range groups {
+			for _, o := range have {
+				if apart[pair(it.ID, o.ID)] {
+					continue group
+				}
+			}
+			groups[i] = append(groups[i], it)
+			continue next
+		}
+		groups = append(groups, []DupeItem{it})
+	}
+	for _, x := range groups {
+		if len(x) > 1 {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// NotDupes remembers that these items are not the same, or with undo forgets it again.
+func (s *Store) NotDupes(kind string, ids []int64, undo bool) error {
+	if _, ok := mergeTables[kind]; !ok || len(ids) < 2 || len(ids) > 50 {
+		return UserError("This is not possible")
 	}
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	var n int
-	if tx.QueryRow(`SELECT count(DISTINCT album_id) FROM tracks WHERE id IN (?,?) HAVING count(*)=2`, from, into).Scan(&n); n != 1 {
-		return errors.New("track not found, or not on the same album")
+	q := `INSERT OR IGNORE INTO not_dupes(kind,a,b) VALUES(?,?,?)`
+	if undo {
+		q = `DELETE FROM not_dupes WHERE kind=? AND a=? AND b=?`
 	}
-	if err := mergeTrackInto(tx, from, into); err != nil {
-		return err
-	}
-	if err := rebuildTrackStats(tx, into); err != nil {
-		return err
+	for i, a := range ids {
+		for _, b := range ids[i+1:] {
+			if a == b {
+				continue
+			}
+			p := pair(a, b)
+			if _, err := tx.Exec(q, kind, p[0], p[1]); err != nil {
+				return err
+			}
+		}
 	}
 	return tx.Commit()
+}
+
+// ForgetNotDupes suggests everything again.
+func (s *Store) ForgetNotDupes() error {
+	_, err := s.DB.Exec(`DELETE FROM not_dupes`)
+	return err
 }
