@@ -388,6 +388,8 @@ export default {
   'Choose backup': 'Choisir une sauvegarde',
   'One file with your listens, settings and pictures. Navidrome and API keys are left out.': 'Un seul fichier avec tes écoutes, tes réglages et tes images. Navidrome et les clés API n’y figurent pas.',
     'Shown as an icon, a name or both.': 'Sous forme d’icône, de nom ou des deux.',
+  'Listening dates on albums': 'Dates d’écoute sur les albums',
+  'When you last played each track of an album. Click a track to see every time.': 'Quand tu as écouté chaque titre d’un album pour la dernière fois. Clique sur un titre pour voir toutes les dates.',
   'Picture banner': 'Bannière avec image',
   'App logos': 'Logos des apps',
   'Drawn': 'Dessinés',

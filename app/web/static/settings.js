@@ -1,6 +1,6 @@
 import { seg, activate, segs, place, bounce } from './seg.js';
 import { MODES, appMode, setAppMode, LOGOS, logoMode, setLogoMode, logo, KNOWN, shownApp, setAppName, spell, oneEach } from './apps.js';
-import { SCHEMES, PALETTES, STYLES, style, setStyle, scheme, palette, setScheme, setPalette, banner, setBanner, homeMoves, setHomeMoves, clearGlass, setClearGlass, blur, setBlur, FONTS, font, setFont } from './theme.js';
+import { SCHEMES, PALETTES, STYLES, style, setStyle, scheme, palette, setScheme, setPalette, banner, setBanner, homeMoves, setHomeMoves, trackTimes, setTrackTimes, clearGlass, setClearGlass, blur, setBlur, FONTS, font, setFont } from './theme.js';
 import { AMBIENTS, ambient, setAmbientPref } from './ambient.js';
 import { dupesCard, wireDupes } from './dupes.js';
 import { openPictures } from './pictures.js';
@@ -131,6 +131,7 @@ export async function settingsPage() {
       ${srow('Picture banner', html`<button type="button" role="switch" class="tgl" id="banner" aria-checked="${String(banner() === 'on')}" aria-label="${tr('Picture banner')}"><i></i></button>`, 'A large cover or artist photo on artist and album pages.')}
       ${gh('History')}${srow('App logos', html`<div id="logos">${seg(LOGOS, logoMode(), { attr: 'data-logo', label: tr('App logos') })}</div>`, 'How the app logos in your history look.')}
       ${srow('Apps in your history', html`<div id="appmode">${seg(MODES, appMode(), { attr: 'data-appmode', label: tr('Show apps as') })}</div>`, 'Shown as an icon, a name or both.')}
+      ${srow('Listening dates on albums', html`<button type="button" role="switch" class="tgl" id="tracktimes" aria-checked="${String(trackTimes() === 'on')}" aria-label="${tr('Listening dates on albums')}"><i></i></button>`, 'When you last played each track of an album. Click a track to see every time.')}
       ${gh('Home')}${srow('Rank changes on Home', html`<button type="button" role="switch" class="tgl" id="homemoves" aria-checked="${String(homeMoves() === 'on')}" aria-label="${tr('Rank changes on Home')}"><i></i></button>`, 'The arrows next to Artists and Tracks that show how many places something moved.', true)}
       ${rewindYear() ? srow('Rewind on Home', html`<button type="button" role="switch" class="tgl" id="homerewind" aria-checked="${String(ls.get('playtrail-rewind-hidden') !== String(rewindYear()))}" aria-label="${tr('Rewind on Home')}"><i></i></button>`, 'The Playtrail Rewind button on Home from mid-December to mid-January.', true) : ''}`)}
     ${card('lang-card', 'Language and format', '', html`${srow('Language', html`<div id="lang">${seg(LANGS, LANG, { attr: 'data-lang', label: tr('Language') })}</div>`)}
@@ -433,6 +434,10 @@ export async function settingsPage() {
     $('#homemoves')?.addEventListener('click', (e) => {
       const b = e.currentTarget, on = b.getAttribute('aria-checked') !== 'true';
       b.setAttribute('aria-checked', String(on)); setHomeMoves(on ? 'on' : 'off'); toast(tr('Saved'));
+    });
+    $('#tracktimes')?.addEventListener('click', (e) => {
+      const b = e.currentTarget, on = b.getAttribute('aria-checked') !== 'true';
+      b.setAttribute('aria-checked', String(on)); setTrackTimes(on ? 'on' : 'off'); toast(tr('Saved'));
     });
     $('#banner')?.addEventListener('click', (e) => {
       const b = e.currentTarget, on = b.getAttribute('aria-checked') !== 'true';

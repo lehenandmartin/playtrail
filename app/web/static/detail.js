@@ -1,6 +1,7 @@
 import { html, raw, get, fmtNum, fmtDate, hm, dur, ago, sleeve, avatar, imgTag, hours } from './lib.js';
 import { tr, LOC } from './i18n.js';
 import { appTag } from './apps.js';
+import { trackTimes } from './theme.js';
 import { state, ic, ymd, bars, monthAt, monthLabelAt, topList, tile, facts } from './ui.js';
 
 let editMod = null;
@@ -26,7 +27,7 @@ const heard = (ts) => (Date.now() / 1000 - ts < 7 * 86400 ? ago(ts) : day(ts));
 /** A track on its album: the last time you played it, and a click shows every time. */
 const trackLine = (t, n) => {
   const line = html`<span class="rk num">${n}</span><div class="meta"><div class="t">${t.title}</div></div>`, length = html`<div class="r num" style="width:44px">${dur(t.dur)}</div>`;
-  if (!t.count) return html`<div class="tk"><div class="row trk" style="cursor:default">${line}<div class="r num">0×</div>${length}</div></div>`;
+  if (!t.count || trackTimes() === 'off') return html`<div class="tk"><div class="row trk" style="cursor:default">${line}<div class="r num">${t.count}×</div>${length}</div></div>`;
   return html`<div class="run tk" data-of="${t.id}"><div class="row trk head">${line}<div class="r last">${heard(t.last)}</div><button class="runbtn num" type="button" aria-expanded="false" aria-label="${tr('Show when you played {title}', { title: t.title })}"><b>${t.count}×</b>${ic('down')}</button>${length}</div><div class="subs" inert><div></div></div></div>`;
 };
 const PART = 10;

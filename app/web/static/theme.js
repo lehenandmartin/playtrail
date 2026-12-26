@@ -25,6 +25,10 @@ const MKEY = 'playtrail-home-moves';
 export const homeMoves = () => (read(MKEY) === 'off' ? 'off' : 'on');
 export function setHomeMoves(v) { save(MKEY, v === 'off' ? 'off' : ''); if (v === 'off') root.dataset.homeMoves = 'off'; else delete root.dataset.homeMoves; }
 if (homeMoves() === 'off') root.dataset.homeMoves = 'off';
+/** When each track on an album page was last played, and every time after a click; off keeps the plain list. */
+const TKEY = 'playtrail-track-times';
+export const trackTimes = () => (read(TKEY) === 'off' ? 'off' : 'on');
+export const setTrackTimes = (v) => save(TKEY, v === 'off' ? 'off' : '');
 /** The clear glass of glass.css; off brings back the even frost. boot.js applies it before the first paint. */
 const GKEY = 'playtrail-glass';
 export const clearGlass = () => (read(GKEY) === 'off' ? 'off' : 'on');
