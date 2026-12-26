@@ -39,6 +39,16 @@ func (s *Server) previewMerge(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, p)
 }
 
+// suggestMerges lists what may be the same as this artist or album.
+func (s *Server) suggestMerges(w http.ResponseWriter, r *http.Request) {
+	found, err := s.St.MergeSuggestions(r.PathValue("kind"), pathID(r))
+	if err != nil {
+		s.curateErr(w, "merge suggestions", err)
+		return
+	}
+	jsonOK(w, found)
+}
+
 const mergePage = 30
 
 // listMerges lists earlier merges, newest first: all of them, or with kind and into those that went into one item.

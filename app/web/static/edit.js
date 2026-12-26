@@ -1,5 +1,5 @@
 // "Edit" on artist and album pages: change the picture, rename, merge or split artists.
-import { html, api, esc, AuthError, plural, toast, confirmModal, sleeve, avatar, morph, nudge } from './lib.js';
+import { html, api, AuthError, plural, toast, confirmModal, sleeve, avatar, morph, nudge } from './lib.js';
 import { ic } from './app.js';
 import { seg, place, activate } from './seg.js';
 import { tr } from './i18n.js';
@@ -77,7 +77,9 @@ export function bindEdit(kind, item, { refresh, go }) {
   const selectTab = (b) => {
     activate(tabs, b);
     box.querySelectorAll('[data-pane]').forEach((x) => { x.hidden = x.dataset.pane !== b.dataset.etab; });
-    if (b.dataset.etab === 'merge') mergeList($('#e-merged'), { of: { kind, id: item.id }, head: html`<h4 class="e-sub">${tr('Merged into this')}</h4>`, done: () => { setInert(false); refresh(); } }).catch(() => { /* the search above still works */ });
+    if (b.dataset.etab !== 'merge') return;
+    search();
+    mergeList($('#e-merged'), { of: { kind, id: item.id }, head: html`<h4 class="e-sub">${tr('Merged into this')}</h4>`, done: () => { setInert(false); refresh(); } }).catch(() => { /* the search above still works */ });
   };
   $('#editbtn').addEventListener('click', () => {
     clearTimeout(closing);
@@ -150,19 +152,19 @@ export function bindEdit(kind, item, { refresh, go }) {
   $('#e-search').addEventListener('click', () => call(() => api(path, { method: 'POST', body: { search: true } }), tr('New picture found'), refresh));
   $('#e-url').addEventListener('submit', (e) => { e.preventDefault(); picture({ url: e.target.url.value }, e.submitter); });
   $('#e-file').addEventListener('submit', (e) => { e.preventDefault(); picture(new FormData(e.target), e.submitter); }); // read the form before call() disables it: disabled fields are left out
-  let t, seq = 0;
-  $('#e-q').addEventListener('input', (e) => {
-    clearTimeout(t);
-    t = setTimeout(async () => {
-      const q = e.target.value.trim(), mine = ++seq;
-      let rows = [];
-      try { rows = q.length < 2 ? [] : (await api(`${kind}s?limit=6&q=${encodeURIComponent(q)}`)).filter((r) => r.id !== item.id); } catch { return; }
-      if (mine !== seq) return; // a slower earlier answer must not replace a newer one
-      $('#e-hits').innerHTML = rows.length
-        ? rows.map((r) => `<button class="row hit" type="button" data-into="${r.id}"><div class="meta"><div class="t">${esc(r.title)}</div><div class="s">${r.sub ? esc(r.sub) + ' · ' : ''}${plural(r.count, 'play', 'plays')} · ${tr('merge')}</div></div></button>`).join('')
-        : (q.length >= 2 ? `<div class="empty">${tr('No results found.')}</div>` : '');
-    }, 200);
-  });
+  // Merge tab: what may be the same comes first, typing replaces that with what was found
+  const WHY = { name: () => tr(kind === 'artist' ? 'Same name' : 'Same title'), similar: () => tr(kind === 'artist' ? 'Similar name' : 'Similar title'), tracks: (r) => tr(r.same === 1 ? '1 track in common' : '{n} tracks in common', { n: r.same }) };
+  const hit = (r) => html`<button class="row hit" type="button" data-into="${r.id}">${(kind === 'artist' ? avatar : sleeve)(r.id, r.title, r.image, 128)}<div class="meta"><div class="t">${r.title}</div><div class="s">${[r.why ? WHY[r.why](r) : '', r.sub, plural(r.count, 'play', 'plays')].filter(Boolean).join(' · ')}</div></div></button>`;
+  let t, seq = 0, hints = null;
+  const search = async () => {
+    const q = $('#e-q').value.trim(), mine = ++seq, typed = q.length >= 2;
+    let rows = [];
+    try { rows = typed ? (await api(`${kind}s?limit=6&q=${encodeURIComponent(q)}`)).filter((r) => r.id !== item.id) : hints || (hints = await api(`merge/${kind}/${item.id}/suggestions`)); } catch { return; }
+    if (mine !== seq || !$('#e-hits')) return; // a slower earlier answer must not replace a newer one
+    $('#e-hits').innerHTML = (rows.length ? html`${typed ? '' : html`<h4 class="e-sub">${tr('Suggestions')}</h4>`}${rows.map(hit)}`
+      : typed ? html`<div class="empty">${tr('No results found.')}</div>` : html`<p>${tr(kind === 'artist' ? 'No artist found that looks the same. You can search for one above.' : 'No album found that looks the same. You can search for one above.')}</p>`).__raw;
+  };
+  $('#e-q').addEventListener('input', () => { clearTimeout(t); t = setTimeout(search, 200); });
   $('#e-hits').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-into]'); if (!b) return;
     b.disabled = true; // a double click must not ask twice

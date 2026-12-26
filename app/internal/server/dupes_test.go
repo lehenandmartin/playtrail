@@ -83,6 +83,11 @@ func TestMergeListAndUndoSurviveABackup(t *testing.T) {
 		t.Fatalf("preview %+v", look)
 	}
 	call("GET", "merge/artist?a=1&b=1", "", 400, nil)
+	var hints []store.MergeSuggestion
+	call("GET", "merge/artist/"+id64(from)+"/suggestions", "", 200, &hints)
+	if len(hints) != 1 || hints[0].ID != into || hints[0].Why != "tracks" || hints[0].Same != 1 {
+		t.Fatalf("suggestions %+v", hints)
+	}
 	var done struct{ Merge int64 }
 	call("POST", "artists/"+id64(from)+"/merge", `{"into":`+id64(into)+`,"albums":true}`, 200, &done)
 	if _, _, err := e.st.AddListen(store.Listen{Artists: []string{"Old"}, Album: "Shared", Track: "Tune", TS: 2000}); err != nil {

@@ -57,6 +57,7 @@ func (s *Server) routesAdmin(mux *http.ServeMux) {
 	w("POST /api/v1/duplicates/merge", s.mergeDuplicates)
 	w("POST /api/v1/duplicates/apart", s.notDuplicates)
 	mux.HandleFunc("GET /api/v1/merge/{kind}", s.requireLogin(s.previewMerge, false))
+	mux.HandleFunc("GET /api/v1/merge/{kind}/{id}/suggestions", s.requireLogin(s.suggestMerges, false))
 	mux.HandleFunc("GET /api/v1/merges", s.requireLogin(s.listMerges, false))
 	w("POST /api/v1/merges/{id}/undo", s.undoMerge)
 	w("DELETE /api/v1/listens/{track}/{ts}", s.deleteListen)
