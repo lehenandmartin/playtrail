@@ -33,7 +33,7 @@ func startUser(parent context.Context, cfg server.Config, sources []artwork.Sour
 	srv.SetContext(ctx)
 	srv.SplitFeatArtists()
 	srv.Tidy()
-	fetcher := &artwork.Fetcher{Store: st, Dir: filepath.Join(cfg.DataDir, "images"), Log: log, Sources: sources, Gate: srv, OnSaved: srv.Changed}
+	fetcher := &artwork.Fetcher{Store: st, Dir: filepath.Join(cfg.DataDir, "images"), Log: log, Sources: sources, Gate: srv, OnSaved: srv.Changed, Library: srv.Library()}
 	// New sources or new search rules: retry everything once, not on every restart.
 	sig := fetcher.Signature()
 	if !cfg.ImageSrc["musicbrainz"] {
