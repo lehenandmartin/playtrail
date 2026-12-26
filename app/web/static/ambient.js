@@ -9,7 +9,7 @@ export const ambient = () => (ls.get(KEY) === 'off' ? 'off' : 'on');
 const plain = () => ambient() === 'off' || matchMedia('(prefers-reduced-transparency:reduce)').matches;
 const mark = () => { if (plain()) root.dataset.ambient = 'off'; else delete root.dataset.ambient; };
 mark();
-['playtrail-tune', 'playtrail-tune-values'].forEach((k) => ls.set(k, null)); // left behind by the tuning panel of the first betas
+['playtrail-tune', 'playtrail-tune-values', 'playtrail-seen'].forEach((k) => ls.set(k, null)); // left behind by earlier betas
 
 export function setAmbientPref(v) {
   ls.set(KEY, v === 'off' ? 'off' : null);

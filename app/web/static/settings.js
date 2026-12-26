@@ -12,7 +12,7 @@ import { tr, LANG, LANGS, setLang, WEEK, CLOCK, NUMS, setPref, LOC } from './i18
 import { ic, syncAvatar } from './app.js';
 import { spring, still } from './spring.js';
 import { picker, wirePickers } from './ctxmenu.js';
-import { state, userAvatar, profileName, reveal, ls, ymd, betaTitle, foldSays, rewindYear, isNew, syncNews, sawNews } from './ui.js';
+import { state, userAvatar, profileName, reveal, ls, ymd, betaTitle, foldSays, rewindYear } from './ui.js';
 import { calHook } from './history.js';
 import { timeHook } from './timepick.js';
 import { html, raw, api, apiDownload, dropPictures, AuthError, fmtNum, plural, fmtDate, ago, toast, confirmModal, checkUpdate, morph, nudge } from './lib.js';
@@ -76,7 +76,7 @@ const winHead = (sec) => { const [, t, icon] = GROUPS.flatMap(([, , xs]) => xs).
 const gh = (title) => html`<h4 class="gh">${tr(title)}</h4>`;
 const stack = (sec, ...parts) => html`<div class="sec card stack" data-s="${sec}">${parts}</div>`;
 /** A setting with its name on the left and the control on the right (wraps under it on a phone). beta: still being fine-tuned, says so behind the name. */
-const srow = (title, control, note = '', beta = false) => html`<div class="srow"${isNew(title) ? html` data-new="${title}"` : ''}><div><h4>${betaTitle(tr(title), beta)}${isNew(title) ? html`<i class="udot" role="img" aria-label="${tr('New')}"></i>` : ''}</h4>${note ? html`<p>${tr(note)}</p>` : ''}</div>${control}</div>`;
+const srow = (title, control, note = '', beta = false) => html`<div class="srow"><div><h4>${betaTitle(tr(title), beta)}</h4>${note ? html`<p>${tr(note)}</p>` : ''}</div>${control}</div>`;
 /** A file picker that looks like a button; the chosen file name replaces the label. */
 const filePick = (attrs, label) => html`<label class="btn ghost filebtn"><input class="vh" type="file" name="file" ${raw(attrs)}>${ic('clip')}<span data-fname>${tr(label)}</span></label>`;
 /** One app from the history with the name it is shown as. */
@@ -132,7 +132,7 @@ export async function settingsPage() {
       ${srow('Picture banner', html`<button type="button" role="switch" class="tgl" id="banner" aria-checked="${String(banner() === 'on')}" aria-label="${tr('Picture banner')}"><i></i></button>`, 'A large cover or artist photo on artist and album pages.')}
       ${gh('History')}${srow('App logos', html`<div id="logos">${seg(LOGOS, logoMode(), { attr: 'data-logo', label: tr('App logos') })}</div>`, 'How the app logos in your history look.')}
       ${srow('Apps in your history', html`<div id="appmode">${seg(MODES, appMode(), { attr: 'data-appmode', label: tr('Show apps as') })}</div>`, 'Shown as an icon, a name or both.')}
-      ${srow('Listening dates on albums', html`<button type="button" role="switch" class="tgl" id="tracktimes" aria-checked="${String(trackTimes() === 'on')}" aria-label="${tr('Listening dates on albums')}"><i></i></button>`, 'When you last played each track of an album. Click a track to see every time.')}
+      ${srow('Listening dates on albums', html`<button type="button" role="switch" class="tgl" id="tracktimes" aria-checked="${String(trackTimes() === 'on')}" aria-label="${tr('Listening dates on albums')}"><i></i></button>`, 'When you last played each track of an album. Click a track to see every time.', true)}
       ${gh('Home')}${srow('Rank changes on Home', html`<button type="button" role="switch" class="tgl" id="homemoves" aria-checked="${String(homeMoves() === 'on')}" aria-label="${tr('Rank changes on Home')}"><i></i></button>`, 'The arrows next to Artists and Tracks that show how many places something moved.', true)}
       ${rewindYear() ? srow('Rewind on Home', html`<button type="button" role="switch" class="tgl" id="homerewind" aria-checked="${String(ls.get('playtrail-rewind-hidden') !== String(rewindYear()))}" aria-label="${tr('Rewind on Home')}"><i></i></button>`, 'The Playtrail Rewind button on Home from mid-December to mid-January.', true) : ''}`)}
     ${card('lang-card', 'Language and format', '', html`${srow('Language', html`<div id="lang">${seg(LANGS, LANG, { attr: 'data-lang', label: tr('Language') })}</div>`)}
@@ -188,7 +188,7 @@ export async function settingsPage() {
     document.querySelectorAll('.filebtn input').forEach((i) => i.addEventListener('change', () => { const s = i.parentElement.querySelector('[data-fname]'); if (!s) return; s.dataset.empty ||= s.textContent; s.textContent = [...i.files].map((f) => f.name).join(', ') || s.dataset.empty; }));
     const root = [...document.querySelectorAll('.sset')].pop();
     reveal(root);
-    const glide = wireLayout(root); wireNews(root, glide);
+    const glide = wireLayout(root);
     const merged = () => mergeList(document.querySelector('#merged'), {}).catch((e) => { if (!(e instanceof AuthError)) document.querySelector('#merged').textContent = why(e); });
     if (document.querySelector('#merged')) merged();
     wireDupes(why, merged);
@@ -514,21 +514,6 @@ export async function settingsPage() {
 }
 
 const calm = still;
-/** The dot of a new setting goes once you have had it on screen for a moment, or used it. */
-function wireNews(root, glide) {
-  const saw = (row) => {
-    if (!row.isConnected || !isNew(row.dataset.new)) return;
-    watch.unobserve(row); row.classList.add('seen'); sawNews([row.dataset.new]); glide(); // glide: the word in the menu got narrower
-  };
-  const timers = new Map();
-  const arm = (row) => timers.set(row, setTimeout(() => (document.hidden ? arm(row) : saw(row)), 3000));
-  const watch = new IntersectionObserver((es) => es.forEach(({ target, isIntersecting }) => {
-    clearTimeout(timers.get(target));
-    if (isIntersecting) arm(target);
-  }), { threshold: 1, rootMargin: '-60px 0px -70px' }); // not behind the bars at the top and bottom
-  root.querySelectorAll('[data-new]').forEach((row) => { watch.observe(row); row.addEventListener('click', (e) => { if (e.target.closest('button')) saw(row); }); });
-  syncNews(); glide();
-}
 const EASE = 'cubic-bezier(.2,.8,.2,1)';
 let stale = false; // something was switched in Privacy that another part shows as well
 let jumped = false; // came for one part (a link on Home): on a phone open it straight away
