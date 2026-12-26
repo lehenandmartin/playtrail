@@ -54,7 +54,7 @@ func (s *Server) navidromeCover(ctx context.Context, l store.Listen, coverID str
 		return
 	}
 	_, album, _, _, ok := s.St.FindNowPlaying(l)
-	if !ok {
+	if !ok || s.St.PictureDecision("album", album) != "" { // someone chose the picture: that goes first
 		return
 	}
 	m, err := s.St.MissingFor("album", album)
@@ -170,7 +170,7 @@ func (s *Server) navidromeArtistPicture(ctx context.Context, l store.Listen) {
 		return
 	}
 	artist, name, ok := s.St.FirstArtist(l)
-	if !ok || s.St.Image("artist", artist) != "" {
+	if !ok || s.St.Image("artist", artist) != "" || s.St.PictureDecision("artist", artist) == store.PictureNone {
 		return
 	}
 	m, err := s.St.MissingFor("artist", artist)

@@ -62,7 +62,7 @@ func (s *Store) DropUnplayed(dir string) (dropped int, err error) {
 		}
 		// ids are used again, so nothing that belongs to this one may stay behind
 		for _, q := range []string{`DELETE FROM aliases WHERE kind=?1 AND item_id=?2`, `DELETE FROM links WHERE kind=?1 AND item_id=?2`, `DELETE FROM image_tries WHERE kind=?1 AND item_id=?2`,
-			`DELETE FROM settings WHERE ?1='album' AND k IN ('discs:'||?2,'navidrome_cover:'||?2)`, `DELETE FROM ` + table + ` WHERE ?1!='' AND id=?2`} {
+			`DELETE FROM settings WHERE ?1='album' AND k IN ('discs:'||?2,'navidrome_cover:'||?2)`, `DELETE FROM settings WHERE k='own_picture:'||?1||':'||?2`, `DELETE FROM ` + table + ` WHERE ?1!='' AND id=?2`} {
 			if _, err := tx.Exec(q, kind, id); err != nil {
 				return err
 			}

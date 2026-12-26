@@ -10,7 +10,8 @@
   /* ===== everywhere ===== */
   & body{background:var(--bg)} & #mist,& body::before,& .banner,& .hl svg{display:none!important}
   & #view{max-width:1480px;padding-inline:32px}
-  & .av:not(.uav,.wr *){border-radius:var(--r-cover)}
+  & .av:not(.uav,.wr *),& .sg.round :is(.sk,.sg-p),& .sg.round .sg-p::after{border-radius:var(--r-cover)}
+  & .sg.round{text-align:left}
   & h2{letter-spacing:-.02em}
 
   /* the choices: plain words, a line slides under the chosen one (seg.js moves it) */

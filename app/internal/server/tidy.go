@@ -66,6 +66,7 @@ func (s *Server) tidyCopies(now time.Time) {
 // left behind when the server stopped halfway.
 func (s *Server) Tidy() {
 	s.tidyCopies(time.Now())
+	s.dropOldPictures(time.Now())
 	files, err := os.ReadDir(s.Cfg.DataDir)
 	if err != nil {
 		return
@@ -89,6 +90,7 @@ func (s *Server) RunTidy(stop <-chan struct{}) {
 			return
 		case <-t.C:
 			s.tidyCopies(time.Now())
+			s.dropOldPictures(time.Now())
 		}
 	}
 }

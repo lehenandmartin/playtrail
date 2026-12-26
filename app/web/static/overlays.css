@@ -128,7 +128,7 @@ html:has(body.pal-open),html:has(.sheet:not([hidden])){overflow:hidden}
 .sheet{position:fixed;inset:0;z-index:60;display:grid;place-items:center;align-items:start;padding:12dvh 16px 16px}
 /* the dark layer is its own layer behind the window, not around it: fading a parent would switch off the window's glass */
 .sheet::before,.scrim::before{content:"";position:fixed;inset:0;z-index:-1;background:var(--scrim)}
-.sheet-card{width:min(460px,100%);max-height:calc(100dvh - 12dvh - 24px);overflow:auto;isolation:isolate;background:var(--group);border-radius:var(--r-sheet);padding:20px;box-shadow:var(--overlay);display:flex;flex-direction:column;gap:14px}
+.sheet-card{width:min(460px,100%);max-height:calc(100dvh - 12dvh - 24px);overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;isolation:isolate;background:var(--group);border-radius:var(--r-sheet);padding:20px;box-shadow:var(--overlay);display:flex;flex-direction:column;gap:14px}
 .sheet-h{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .sheet-h h2,.sheet-h h3{display:block;min-width:0;margin:0;font:650 19px var(--display);letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sheet .seg{margin:0;align-self:stretch;display:flex} .sheet .seg button{flex:1;justify-content:center}
@@ -157,6 +157,56 @@ html:has(body.pal-open),html:has(.sheet:not([hidden])){overflow:hidden}
 .e-find{position:relative;display:block}
 .e-find .i{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:17px;height:17px;color:var(--text-3);pointer-events:none}
 .e-find .field{padding-left:38px}
+/* pictures to choose from (pictures.js), also in the edit window */
+.sug{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 10px}
+.sg{display:block;min-width:0;padding:0;border:0;background:none;text-align:left;color:inherit;border-radius:var(--r-s)} button.sg{cursor:pointer}
+.sg .sk,.sg-p{display:block;aspect-ratio:1;border-radius:var(--r-s);overflow:hidden} .sg.round :is(.sk,.sg-p),.sg.round .sg-p::after{border-radius:50%}
+.sg>.sk{margin-bottom:38px} /* the two lines of text that will be there, so nothing moves */
+.sg-p{position:relative;background:var(--fill);margin-bottom:6px;transition:transform var(--mid) var(--ease),box-shadow var(--mid)}
+.sg-p::after{content:"";position:absolute;inset:0;border-radius:var(--r-s);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--text) 10%,transparent)}
+.sg-p img{display:block;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity var(--mid)} .sg-p img.on{opacity:1}
+.sg :is(.t,.s){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;line-height:16px} .sg .t{font-weight:600} .sg .s{color:var(--text-2)}
+.sg.round{text-align:center}
+.sg:focus-visible{outline-offset:4px}
+@media (hover:hover){button.sg:not(:disabled):hover .sg-p{transform:translateY(-3px);box-shadow:0 4px 16px rgba(0,0,0,.16)}} button.sg:active .sg-p{transform:scale(.97)}
+.sg-none{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-height:44px} .sg-none .btn{margin:0}
+
+/* Settings → Library → Pictures: the list on the left, one item with its suggestions on the right; on a phone one at a time */
+.sheet.pics{padding-top:max(16px,5dvh)}
+.pics .sheet-card{width:min(940px,100%);height:min(772px,calc(100dvh - 2*max(16px,5dvh)));max-height:none;overflow:hidden;padding:20px 0 0}
+.pics .sheet-h{padding:0 20px} .pics .sheet-h h2{flex:1} .pics .sheet-h .seg{flex:none;align-self:auto} .pics .sheet-h .seg button{min-width:88px}
+.pic-c{flex:1;min-height:0;display:grid;grid-template-columns:300px minmax(0,1fr);border-top:.5px solid var(--line)}
+.pic-l{display:flex;flex-direction:column;min-height:0;border-right:.5px solid var(--line);padding-top:14px}
+.pic-l .e-find{margin:0 14px} .pic-n{margin:10px 20px 6px;font-size:13px;color:var(--text-2);font-variant-numeric:tabular-nums} .pic-n:empty{margin:0 0 8px}
+.pic-list{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 8px 12px;scrollbar-width:thin;scrollbar-color:var(--line) transparent} .pic-list .empty{padding:20px 12px;color:var(--text-2)}
+.pic-end{display:block;height:1px}
+.pi{display:flex;align-items:center;gap:12px;width:100%;padding:7px 10px;border:0;border-radius:var(--r-m);background:none;color:inherit;text-align:left;cursor:pointer;overflow:hidden;transition:background var(--fast)}
+.pi :is(.sl,.av){width:42px} .pi .meta{flex:1;min-width:0} .pi :is(.t,.s){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal} .pi .t{font-weight:600} .pi .s{font-size:13.5px;color:var(--text-2)}
+@media (hover:hover){.pi:hover{background:color-mix(in srgb,var(--fill) 60%,transparent)}} .pi.on{background:var(--fill)}
+.pi:focus-visible{outline-offset:-2px;border-radius:var(--r-m)}
+.pi.leaving{pointer-events:none} .pi.go{transition:height .3s var(--out),padding .3s var(--out),opacity .18s;height:0!important;padding-top:0;padding-bottom:0;opacity:0}
+.pic-d{position:relative;display:flex;flex-direction:column;min-height:0;min-width:0}
+.pic-s{flex:1;min-height:0;display:flex;flex-direction:column;gap:18px;overflow-y:auto;overscroll-behavior:contain;padding:20px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.pic-d .void{margin:auto} .pic-d .sug{gap:16px 14px}
+.pic-d.drop::after{content:"";position:absolute;inset:8px;border-radius:var(--r-m);box-shadow:inset 0 0 0 2px var(--accent);pointer-events:none}
+.pic-h{display:flex;align-items:center;gap:16px} .pic-h :is(.sl,.av){width:76px} .pic-h .meta{flex:1;min-width:0} .pic-h h3{margin:0;font:650 20px/1.2 var(--display);letter-spacing:-.02em;outline:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden} .pic-h p{margin:4px 0 0;color:var(--text-2);font-size:14px}
+.pics .pic-back{display:none}
+.pic-own{display:flex;gap:10px;margin-top:auto;padding-top:4px} .pic-own .inline{flex:1;flex-wrap:nowrap;margin:0} .pic-own .field{flex:1;min-width:0} .pic-own .btn{flex:none;min-height:44px}
+.pic-tip{margin:-8px 0 0;font-size:13px;color:var(--text-2)}
+.pic-f{display:flex;justify-content:flex-end;gap:10px;padding:14px 20px;border-top:.5px solid var(--line)} .pic-f [data-skip] .i{margin-right:-4px}
+.e-opt .sug{margin-top:4px}
+@media (max-width:760px){
+  .sheet.pics{padding:max(12px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom))}
+  .pics .sheet-card{height:calc(100dvh - max(12px,env(safe-area-inset-top)) - max(10px,env(safe-area-inset-bottom)));max-height:none;padding-top:14px}
+  .pics .sheet-h{padding:0 14px;flex-wrap:wrap} .pics .sheet-h .seg{order:1;flex:1 1 100%} [data-view=item]>.sheet-h .seg{display:none}
+  .pic-d .sug{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 12px} .pic-tip{display:none}
+  .pic-c{grid-template-columns:minmax(0,1fr)} .pic-l{border-right:0}
+  [data-view=list]>.pic-c>.pic-d,[data-view=item]>.pic-c>.pic-l{display:none}
+  .pics .pic-back{display:grid;margin:0 -6px 0 -8px} .pic-h{gap:12px} .pic-h :is(.sl,.av){width:60px} .pic-h h3{font-size:18px}
+  .pic-s{padding:16px 14px} .pic-own{flex-wrap:wrap} .pic-own .inline{flex:1 1 100%} .pic-own .filebtn{flex:1;max-width:none;justify-content:center}
+  .pic-f{padding:12px 14px} .pic-f .btn{flex:1}
+}
+
 @keyframes sheetin{from{opacity:0;transform:scale(.95)}}
 @keyframes scrim{from{opacity:0}}
 @keyframes sheetout{to{opacity:0;transform:scale(.95)}}

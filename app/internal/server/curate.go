@@ -84,7 +84,8 @@ func userImageErr(err error) string {
 	return "That is not a usable picture"
 }
 
-// setImage changes the picture of an artist or album: a pasted link, an uploaded file, or "search again".
+// setImage changes the picture of an artist or album: a suggestion, a pasted link, an uploaded file or "search again".
+// It can also keep the drawn one, or put back what was there before.
 func (s *Server) setImage(w http.ResponseWriter, r *http.Request) {
 	kind, id := r.PathValue("kind"), pathID(r)
 	if (kind != "artist" && kind != "album") || id <= 0 || s.Art == nil {
@@ -104,8 +105,11 @@ func (s *Server) setImage(w http.ResponseWriter, r *http.Request) {
 		picture, err = s.Art.FromBytes(raw)
 	} else {
 		var in struct {
-			URL    string
-			Search bool
+			URL        string
+			Search     bool
+			Suggestion string
+			Keep       bool
+			Undo       *undoPicture
 		}
 		if !decode(w, r, &in) {
 			return
@@ -117,7 +121,12 @@ func (s *Server) setImage(w http.ResponseWriter, r *http.Request) {
 				jsonErr(w, 409, offMsg)
 				return
 			}
+			decided := s.St.PictureDecision(kind, id)
+			_ = s.St.DecidePicture(kind, id, "") // asked for, so what is found may replace a chosen picture
 			found, rerr := s.Art.Refresh(r.Context(), kind, id)
+			if !found {
+				_ = s.St.DecidePicture(kind, id, decided)
+			}
 			if rerr != nil {
 				jsonErr(w, 404, "Not found")
 				return
@@ -130,6 +139,21 @@ func (s *Server) setImage(w http.ResponseWriter, r *http.Request) {
 			jsonOK(w, map[string]any{"ok": true})
 			return
 		}
+		switch {
+		case in.Undo != nil:
+			s.putBack(w, kind, id, *in.Undo)
+			return
+		case in.Keep:
+			s.keepDrawn(w, kind, id)
+			return
+		case in.Suggestion != "":
+			if picture, err = s.Art.Accept(r.Context(), kind, id, in.Suggestion); err != nil {
+				jsonErr(w, 400, acceptErr(err))
+				return
+			}
+			s.usePicture(w, kind, id, picture)
+			return
+		}
 		if !s.May("link") {
 			jsonErr(w, 409, offMsg)
 			return
@@ -140,17 +164,7 @@ func (s *Server) setImage(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, 400, userImageErr(err))
 		return
 	}
-	prev := s.St.Image(kind, id)
-	if err := s.St.SetImage(kind, id, picture); err != nil {
-		_ = os.RemoveAll(filepath.Join(s.Art.Dir, picture[:2], picture))
-		jsonErr(w, 500, "Saving failed")
-		return
-	}
-	if prev != "" && prev != picture {
-		s.St.DeleteUnreferencedImage(s.Art.Dir, prev)
-	}
-	s.Changed()
-	jsonOK(w, map[string]any{"ok": true, "image": picture})
+	s.usePicture(w, kind, id, picture)
 }
 
 func (s *Server) mergeArtist(w http.ResponseWriter, r *http.Request) {

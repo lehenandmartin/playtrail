@@ -43,6 +43,7 @@ type Fetcher struct {
 	kickOnce   sync.Once
 	kick       chan struct{}
 	own        lane // of the library
+	offers     offerBox
 }
 
 // Library is the user's own music library (Navidrome).

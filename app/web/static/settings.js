@@ -3,6 +3,7 @@ import { MODES, appMode, setAppMode, LOGOS, logoMode, setLogoMode, logo, KNOWN, 
 import { SCHEMES, PALETTES, STYLES, style, setStyle, scheme, palette, setScheme, setPalette, banner, setBanner, homeMoves, setHomeMoves, clearGlass, setClearGlass, blur, setBlur, FONTS, font, setFont } from './theme.js';
 import { AMBIENTS, ambient, setAmbientPref } from './ambient.js';
 import { dupesCard, wireDupes } from './dupes.js';
+import { openPictures } from './pictures.js';
 import { usersCard, wireUsers } from './users.js';
 import { privacyCard, wirePrivacy } from './privacy.js';
 import { twoStepCard, ssoCard, devicesCard, wireAccount } from './account.js';
@@ -155,7 +156,7 @@ export async function settingsPage() {
     ${stack('library', html`${winHead('library')}
       ${card('dup-card', 'Duplicates', '', dupesCard)}
       ${card('img-card', 'Pictures', '', img.failed ? bad('Pictures', img.failed) : html`<p id="imgstate" aria-live="polite">${imgText(img)}</p>
-      <div class="inline"><button class="btn ghost" id="imgretry" type="button">${ic('refresh')}${tr('Search again')}</button><button class="btn ghost" id="imgcheck" type="button">${ic('search')}${tr('Check covers')}</button></div>
+      <div class="inline"><button class="btn" id="imgpick" type="button">${ic('image')}<span>${pickText(img)}</span></button><button class="btn ghost" id="imgretry" type="button">${ic('refresh')}${tr('Search again')}</button><button class="btn ghost" id="imgcheck" type="button">${ic('search')}${tr('Check covers')}</button></div>
       <p class="note">${tr('Runs in the background. "Check covers" looks for better covers for singles.')}</p>`)}
       ${card('apps-card', 'App names', 'Show an app under another name, for example history from Last.fm as Tidal. Only how it looks changes; your listens stay the same.', html`${apps.failed ? bad('Apps', apps.failed) : apps.length ? html`<div id="appnames">${apps.map(appRow)}</div>` : html`<p class="empty">${tr('No apps in your history yet.')}</p>`}`, apps.failed ? 'Not working' : plural(apps.length, 'app', 'apps'), { note: tr('Show an app under another name'), alarm: Boolean(apps.failed) })}`)}
     ${stack('import', html`${winHead('import')}
@@ -247,8 +248,9 @@ export async function settingsPage() {
       }, tr('Connected')).then((ok) => { if (ok) refresh(); });
     });
     $('#imgretry')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
-      const r = await api('images/retry', { method: 'POST', body: {} }); $('#imgstate').textContent = imgText(r);
+      const r = await api('images/retry', { method: 'POST', body: {} }); showImages(r);
     }, tr('Searching again')));
+    $('#imgpick')?.addEventListener('click', () => openPictures({ all: !img.albums && !img.artists, done: () => api('images').then((r) => { Object.assign(img, r); showImages(r); }).catch(() => {}) }));
     $('#imgcheck')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
       return api('images/recheck', { method: 'POST', body: {} });
     }, (r) => tr('Checking {n}', { n: plural(r.checking, 'album', 'albums') }))); // the button says how many it checks
@@ -701,6 +703,8 @@ function releaseNotes(md) {
   return blocks;
 }
 
+const pickText = (i) => (i.albums + i.artists ? tr('View {n} missing', { n: fmtNum(i.albums + i.artists) }) : tr('Replace pictures'));
+const showImages = (i) => { const p = $('#imgstate'); if (p) { p.textContent = imgText(i); $('#imgpick span').textContent = pickText(i); } };
 const imgText = (i) => i.albums + i.artists === 0
   ? tr('All albums and artists have a picture.')
   : tr('Without a picture: {a} and {b}.', { a: plural(i.albums, 'album', 'albums'), b: plural(i.artists, 'artist', 'artists') });

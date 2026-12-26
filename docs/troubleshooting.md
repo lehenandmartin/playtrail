@@ -43,7 +43,17 @@ http://YOUR-SERVER:4110/healthz
 
 Check **Settings → Privacy**. The source may be switched off there, or **Send nothing out** may be on. Your server also needs to reach the internet. **Settings → Library** shows how many albums and artists are still without a picture.
 
-After a large import, finding every cover can take a day, because the sources only allow a few questions per minute. When no source has the right cover, Playtrail draws one itself and looks again a week later. You can also choose a picture on the page of the album.
+After a large import, finding every cover can take a day, because the sources only allow a few questions per minute. When no source has the right cover, Playtrail draws one itself and looks again a week later.
+
+### Choose pictures yourself
+
+1. Open **Settings → Library** and select **View … missing** under **Pictures**. What you listen to most comes first. Under **All** you can also replace a picture that is wrong.
+2. Select one of the suggestions. You can also paste a link or a picture, drop a file in the window or choose one.
+3. The next item opens right away. **Undo** puts the earlier picture back.
+
+**Skip** leaves an item for later. **Keep it like this** keeps the drawn cover, takes the item off the list and stops looking for it. A picture you chose yourself is never replaced automatically, also not by Navidrome.
+
+Suggestions come from the sources that are switched on under **Settings → Privacy**. They only get the name of the artist and album, and your server fetches the previews. The same suggestions are under **Edit** on the page of an artist or album.
 
 ## Still stuck?
 

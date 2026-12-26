@@ -48,7 +48,7 @@ func (s *Store) MergeArtists(from, into int64) error {
 			return err
 		}
 	}
-	for _, q := range []string{`DELETE FROM aliases WHERE kind='artist' AND item_id=?`, `DELETE FROM links WHERE kind='artist' AND item_id=?`, `DELETE FROM image_tries WHERE kind='artist' AND item_id=?`, `DELETE FROM artists WHERE id=?`} {
+	for _, q := range []string{`DELETE FROM aliases WHERE kind='artist' AND item_id=?`, `DELETE FROM links WHERE kind='artist' AND item_id=?`, `DELETE FROM image_tries WHERE kind='artist' AND item_id=?`, `DELETE FROM settings WHERE k='own_picture:artist:'||?`, `DELETE FROM artists WHERE id=?`} {
 		if _, err := tx.Exec(q, from); err != nil {
 			return err
 		}
@@ -164,7 +164,7 @@ func (s *Store) SplitArtist(id int64, names []string) ([]int64, error) {
 			return nil, err
 		}
 	}
-	for _, q := range []string{`DELETE FROM aliases WHERE kind='artist' AND item_id=?`, `DELETE FROM links WHERE kind='artist' AND item_id=?`, `DELETE FROM image_tries WHERE kind='artist' AND item_id=?`, `DELETE FROM artists WHERE id=?`} {
+	for _, q := range []string{`DELETE FROM aliases WHERE kind='artist' AND item_id=?`, `DELETE FROM links WHERE kind='artist' AND item_id=?`, `DELETE FROM image_tries WHERE kind='artist' AND item_id=?`, `DELETE FROM settings WHERE k='own_picture:artist:'||?`, `DELETE FROM artists WHERE id=?`} {
 		if _, err := tx.Exec(q, id); err != nil {
 			return nil, err
 		}
@@ -251,7 +251,7 @@ func (s *Store) MergeAlbums(from, into int64) error {
 			return err
 		}
 	}
-	for _, q := range []string{`DELETE FROM aliases WHERE kind='album' AND item_id=?`, `DELETE FROM links WHERE kind='album' AND item_id=?`, `DELETE FROM image_tries WHERE kind='album' AND item_id=?`, `DELETE FROM settings WHERE k='discs:'||?`, `DELETE FROM albums WHERE id=?`} {
+	for _, q := range []string{`DELETE FROM aliases WHERE kind='album' AND item_id=?`, `DELETE FROM links WHERE kind='album' AND item_id=?`, `DELETE FROM image_tries WHERE kind='album' AND item_id=?`, `DELETE FROM settings WHERE k='own_picture:album:'||?`, `DELETE FROM settings WHERE k='discs:'||?`, `DELETE FROM albums WHERE id=?`} {
 		if _, err := tx.Exec(q, from); err != nil {
 			return err
 		}

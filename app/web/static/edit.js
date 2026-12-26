@@ -3,6 +3,7 @@ import { html, api, forget, esc, AuthError, plural, toast, confirmModal, sleeve,
 import { ic } from './app.js';
 import { seg, place, activate } from './seg.js';
 import { tr } from './i18n.js';
+import { suggestBox, suggest, bindSuggest, forgetSuggestions, linksOff } from './pictures.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -24,6 +25,7 @@ export function editPanel(kind, item) {
         <button class="ibtn" id="e-close" type="button" aria-label="${tr('Close')}">${ic('close')}</button></div>
       ${seg(tabs, 'img', { attr: 'data-etab', label: tr('Edit options') })}
       <div class="sheet-b" data-pane="img" role="tabpanel">
+        ${opt('image', 'Suggestions', suggestBox)}
         ${opt('refresh', 'Find automatically', html`<p>${tr('Playtrail looks for a picture online again.')}</p><button class="btn ghost" id="e-search" type="button">${ic('search')}${tr('Search again')}</button>`)}
         ${opt('link', 'From a link', html`<p id="e-urloff" hidden>${tr('This is switched off in Settings → Privacy')}</p><form class="inline" id="e-url"><input class="field" name="url" type="url" placeholder="https://…" aria-label="${tr('Link to a picture')}" required><button class="btn" type="submit">${tr('Use')}</button></form>`)}
         ${opt('upload', 'From your computer', html`<form class="inline" id="e-file"><label class="btn ghost filebtn">${ic('clip')}<input class="vh" name="file" type="file" accept="image/png,image/jpeg,image/gif" required><span data-fname>${tr('Choose a picture')}</span></label><button class="btn" type="submit">${tr('Upload')}</button></form>`)}
@@ -98,7 +100,9 @@ export function bindEdit(kind, item, { refresh, go }) {
     setInert(true);
     place(tabs, tabs); // the thumb can only be measured while the window is visible
     $('#e-close').focus({ preventScroll: true });
+    suggest(sug, it);
   });
+  const sug = box.querySelector('.sug'), it = { kind, id: item.id };
   $('#e-close').addEventListener('click', shut);
   const pick = box.querySelector('.filebtn input'), pickName = box.querySelector('[data-fname]'), pickEmpty = pickName.textContent;
   pick.addEventListener('change', () => { pickName.textContent = pick.files[0]?.name || pickEmpty; });
@@ -125,13 +129,13 @@ export function bindEdit(kind, item, { refresh, go }) {
     selectTab(next);
   });
   // Settings → Privacy may have pictures from a link switched off, also by the main user or on the server; the server checks it again
-  api('privacy').then((p) => {
-    const s = p.services.find((x) => x.id === 'link'), form = box.querySelector('#e-url');
-    if (!p.offline && !p.by && !s.by && s.on) return;
+  linksOff().then((off) => {
+    if (!off) return;
+    const form = box.querySelector('#e-url');
     form.closest('.e-opt').classList.add('off');
     box.querySelector('#e-urloff').hidden = false;
     [...form.elements].forEach((c) => { c.disabled = true; });
-  }).catch(() => {}); // not known: the option stays, and the server says so when it is off
+  });
   let busy = false;
   const call = async (fn, ok, after, btn) => { // with `btn` that button spins, then says "Saved"
     if (busy) return; // a double click must not send the request twice
@@ -143,6 +147,7 @@ export function bindEdit(kind, item, { refresh, go }) {
     finally { busy = false; ctrls.forEach((c) => { c.disabled = false; }); }
   };
   const path = `image/${kind}/${item.id}`;
+  bindSuggest(sug, () => it, (id) => call(() => api(path, { method: 'POST', body: { suggestion: id } }).finally(() => forgetSuggestions(kind, item.id)), tr('Picture changed'), refresh));
   $('#e-search').addEventListener('click', () => call(() => api(path, { method: 'POST', body: { search: true } }), tr('New picture found'), refresh));
   $('#e-url').addEventListener('submit', (e) => { e.preventDefault(); call(() => api(path, { method: 'POST', body: { url: e.target.url.value } }), tr('Picture changed'), refresh, e.submitter); });
   $('#e-file').addEventListener('submit', (e) => { e.preventDefault(); const body = new FormData(e.target); call(() => api(path, { method: 'POST', body }), tr('Picture changed'), refresh, e.submitter); }); // read the form before call() disables it: disabled fields are left out
