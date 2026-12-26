@@ -42,9 +42,9 @@ func (s *Store) PeriodList(kind, q, sort string, from int64, limit, offset int) 
 		args = append(args, from, int64(1<<62))
 	}
 	filter := ""
-	if q != "" {
-		filter = `WHERE id IN (SELECT item_id FROM aliases WHERE kind=? AND key LIKE ? ESCAPE '\')`
-		args = append(args, kind, likeArg(q))
+	if q = typed(q); q != "" {
+		filter = `WHERE id IN (SELECT item_id FROM aliases WHERE kind=? AND lgmatch(key,?)<9)`
+		args = append(args, kind, q)
 	}
 	// Rank before filtering. The same id breaks ties on Start and in the library.
 	ordering := order[1] + ",id"

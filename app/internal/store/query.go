@@ -298,11 +298,6 @@ func (s *Store) GetAlbum(id int64) (*Album, error) {
 	return al, rows.Err()
 }
 
-// likeArg turns typed text into a LIKE pattern in which % and _ are literal characters (use with ESCAPE '\').
-func likeArg(q string) string {
-	return "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(Key(q)) + "%"
-}
-
 // sortOrders maps a sort key to an ORDER BY over the columns c (plays), lt (last listen) and id.
 // "least" and "oldest" only look at things that were played at least once.
 var sortOrders = map[string][2]string{
@@ -326,26 +321,26 @@ func (s *Store) ListSorted(kind, q, sort string, limit, offset int) ([]Item, err
 	if !ok {
 		ord = sortOrders["plays"]
 	}
-	like := likeArg(q)
+	q = typed(q)
 	var inner string
 	switch kind {
 	case "artist":
 		inner = `SELECT a.id id,a.name title,NULL sub,a.image img,NULL alb,
 			(SELECT coalesce(sum(ts.plays),0) FROM track_artists ta JOIN track_stats ts ON ts.track_id=ta.track_id WHERE ta.artist_id=a.id) c,
 			(SELECT coalesce(max(ts.last_ts),0) FROM track_artists ta JOIN track_stats ts ON ts.track_id=ta.track_id WHERE ta.artist_id=a.id) lt
-			FROM artists a WHERE (?='%%' OR a.id IN (SELECT item_id FROM aliases WHERE kind='artist' AND key LIKE ? ESCAPE '\'))`
+			FROM artists a WHERE (?='' OR a.id IN (SELECT item_id FROM aliases WHERE kind='artist' AND lgmatch(key,?)<9))`
 	case "track":
 		inner = `SELECT t.id id,t.title title,` + artistRefs + ` sub,al.image img,al.id alb,coalesce(ts.plays,0) c,coalesce(ts.last_ts,0) lt
 			FROM tracks t JOIN albums al ON al.id=t.album_id LEFT JOIN track_stats ts ON ts.track_id=t.id
-			WHERE (?='%%' OR t.id IN (SELECT item_id FROM aliases WHERE kind='track' AND key LIKE ? ESCAPE '\'))`
+			WHERE (?='' OR t.id IN (SELECT item_id FROM aliases WHERE kind='track' AND lgmatch(key,?)<9))`
 	default:
 		kind = "album"
 		inner = `SELECT al.id id,al.title title,` + albumArtistRefs + ` sub,al.image img,NULL alb,
 			(SELECT coalesce(sum(plays),0) FROM track_stats WHERE track_id IN (SELECT id FROM tracks WHERE album_id=al.id)) c,
 			(SELECT coalesce(max(last_ts),0) FROM track_stats WHERE track_id IN (SELECT id FROM tracks WHERE album_id=al.id)) lt
-			FROM albums al WHERE (?='%%' OR al.id IN (SELECT item_id FROM aliases WHERE kind='album' AND key LIKE ? ESCAPE '\'))`
+			FROM albums al WHERE (?='' OR al.id IN (SELECT item_id FROM aliases WHERE kind='album' AND lgmatch(key,?)<9))`
 	}
-	return s.items(kind, `SELECT id,title,sub,img,alb,c,lt FROM (`+inner+`) `+ord[0]+` ORDER BY `+ord[1]+` LIMIT ? OFFSET ?`, like, like, limit, offset)
+	return s.items(kind, `SELECT id,title,sub,img,alb,c,lt FROM (`+inner+`) `+ord[0]+` ORDER BY `+ord[1]+` LIMIT ? OFFSET ?`, q, q, limit, offset)
 }
 
 // SearchHit is a grouped search result.
@@ -354,36 +349,41 @@ type SearchHit struct {
 	Item
 }
 
-// Search matches names/aliases case-insensitively across artists, albums and tracks. Better matches come first
-// (exact, starts with, a word starts with, contains), then play count. The match step is cheap and only the
-// best few candidates get their play counts looked up; the three kinds run side by side.
+// Search matches names/aliases across artists, albums and tracks the way people type them (textnorm.Match). Better
+// matches come first, then play count. An album or track is also found by its artist and title together ("kid cudi day").
+// The match step is cheap and only the best few candidates get their play counts looked up; the three kinds run side by side.
 func (s *Store) Search(q string, per int) ([]SearchHit, error) {
 	if per <= 0 || per > 50 {
 		per = 10
 	}
-	q = Key(q)
+	q = typed(q)
 	if q == "" {
 		return []SearchHit{}, nil
 	}
-	esc := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q)
-	args := func(kind string) []any {
-		return []any{q, esc + "%", "% " + esc + "%", kind, "%" + esc + "%", 80, per}
+	// m picks the best-matching ids from the alias table; the select list below runs for those few only.
+	// ?1 is what was typed, ?2 how many are shown.
+	match := func(kind, withArtist string) string {
+		names := `SELECT item_id id, min(lgmatch(key,?1)) r, length(min(key)) l FROM aliases WHERE kind='` + kind + `' AND lgmatch(key,?1)<9 GROUP BY item_id`
+		if withArtist != "" && strings.Contains(q, " ") {
+			names = `SELECT id, min(r) r, min(l) l FROM (` + names + ` UNION ALL ` + withArtist + `) GROUP BY id`
+		}
+		return `(SELECT id,r FROM (` + names + `) ORDER BY r,l LIMIT 80) m`
 	}
-	// m picks the best-matching ids from the alias table; the select list below runs for those few only
-	match := func() string {
-		return `(SELECT item_id id, min(CASE WHEN key=? THEN 0 WHEN key LIKE ? ESCAPE '\' THEN 1 WHEN key LIKE ? ESCAPE '\' THEN 2 ELSE 3 END) r
-			FROM aliases WHERE kind=? AND key LIKE ? ESCAPE '\' GROUP BY item_id ORDER BY r,length(min(key)) LIMIT ?) m`
-	}
+	// Artists that have some of the typed words; one that has them all is found by itself, without everything it made.
+	const some = `(SELECT id,name FROM artists WHERE lgany(name,?1) AND lgmatch(name,?1)=9) a`
 	jobs := []struct{ kind, sql string }{
 		{"artist", `SELECT a.id,a.name,NULL,a.image,NULL,
 			(SELECT coalesce(sum(ts.plays),0) FROM track_artists ta JOIN track_stats ts ON ts.track_id=ta.track_id WHERE ta.artist_id=a.id) c,0
-			FROM ` + match() + ` JOIN artists a ON a.id=m.id ORDER BY m.r,c DESC,a.name COLLATE LGFOLD LIMIT ?`},
+			FROM ` + match("artist", "") + ` JOIN artists a ON a.id=m.id ORDER BY m.r,c DESC,a.name COLLATE LGFOLD LIMIT ?2`},
 		{"album", `SELECT al.id,al.title,` + albumArtistRefs + `,al.image,NULL,
 			(SELECT coalesce(sum(ts.plays),0) FROM tracks t JOIN track_stats ts ON ts.track_id=t.id WHERE t.album_id=al.id) c,0
-			FROM ` + match() + ` JOIN albums al ON al.id=m.id ORDER BY m.r,c DESC,al.title COLLATE LGFOLD LIMIT ?`},
+			FROM ` + match("album", `SELECT x.id,5,0 FROM `+some+` JOIN album_artists aa ON aa.artist_id=a.id JOIN albums x ON x.id=aa.album_id
+				WHERE lgmatch(a.name||' '||x.title,?1)<9`) + ` JOIN albums al ON al.id=m.id ORDER BY m.r,c DESC,al.title COLLATE LGFOLD LIMIT ?2`},
 		{"track", `SELECT t.id,t.title,` + artistRefs + `,al.image,al.id,coalesce(ts.plays,0) c,0
-			FROM ` + match() + ` JOIN tracks t ON t.id=m.id JOIN albums al ON al.id=t.album_id LEFT JOIN track_stats ts ON ts.track_id=t.id
-			ORDER BY m.r,c DESC,t.title COLLATE LGFOLD LIMIT ?`},
+			FROM ` + match("track", `SELECT x.id,5,-coalesce(xs.plays,0) FROM `+some+` JOIN track_artists ta ON ta.artist_id=a.id JOIN tracks x ON x.id=ta.track_id
+				LEFT JOIN track_stats xs ON xs.track_id=x.id WHERE lgmatch(a.name||' '||x.title,?1)<9`) + `
+			JOIN tracks t ON t.id=m.id JOIN albums al ON al.id=t.album_id LEFT JOIN track_stats ts ON ts.track_id=t.id
+			ORDER BY m.r,c DESC,t.title COLLATE LGFOLD LIMIT ?2`},
 	}
 	res := make([][]Item, len(jobs))
 	errs := make([]error, len(jobs))
@@ -392,7 +392,7 @@ func (s *Store) Search(q string, per int) ([]SearchHit, error) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			rows, err := s.DB.Query(j.sql, args(j.kind)...)
+			rows, err := s.DB.Query(j.sql, q, per)
 			res[i], errs[i] = scanItems(rows, err, j.kind)
 		}()
 	}

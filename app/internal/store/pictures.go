@@ -51,15 +51,16 @@ type PictureItem struct {
 // PictureItems lists artists and albums together, most listened first: the ones without a picture, or with all every one.
 // q searches names, and for an album also its artist. total is how many there are without limit.
 func (s *Store) PictureItems(all bool, q string, limit, offset int) (items []PictureItem, total int, err error) {
+	q = typed(q)
 	where := func(kind string) string {
 		w := `1`
 		if !all {
 			w = `(x.image IS NULL OR x.image='') AND coalesce(` + ownPicture(kind) + `,'')!='none'`
 		}
-		if q = Key(q); q != "" {
-			names := `x.id IN (SELECT item_id FROM aliases WHERE kind='` + kind + `' AND key LIKE ?1 ESCAPE '\')`
+		if q != "" {
+			names := `x.id IN (SELECT item_id FROM aliases WHERE kind='` + kind + `' AND lgmatch(key,?1)<9)`
 			if kind == "album" {
-				names += ` OR x.id IN (SELECT aa.album_id FROM album_artists aa JOIN aliases a ON a.kind='artist' AND a.item_id=aa.artist_id WHERE a.key LIKE ?1 ESCAPE '\')`
+				names += ` OR x.id IN (SELECT aa.album_id FROM album_artists aa JOIN aliases a ON a.kind='artist' AND a.item_id=aa.artist_id WHERE lgmatch(a.key,?1)<9)`
 			}
 			w += ` AND (` + names + `)`
 		}
@@ -74,7 +75,7 @@ func (s *Store) PictureItems(all bool, q string, limit, offset int) (items []Pic
 			LEFT JOIN (SELECT t.album_id i, sum(ts.plays) c FROM tracks t JOIN track_stats ts ON ts.track_id=t.id GROUP BY 1) p ON p.i=x.id
 			WHERE `+where("album")+`
 		) ORDER BY c DESC, title COLLATE LGFOLD, kind, id LIMIT ?2 OFFSET ?3`,
-		"%"+strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(Key(q))+"%", limit, offset)
+		q, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}

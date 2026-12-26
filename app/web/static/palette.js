@@ -43,10 +43,41 @@ const close = () => {
   opener = null;
 };
 
-/** Bold the part of the title that matches what was typed. */
+const SIGNS = { $: 's', '&': 'and', ø: 'o', ß: 's', ł: 'l', đ: 'd', æ: 'ae', œ: 'oe' };
+/** A text as only plain letters and digits, with the place of each in the text and where words start (the server searches like this: textnorm.Searchable). */
+function plain(text) {
+  let s = '', at = 0, gap = true;
+  const pos = [], starts = new Set();
+  for (const ch of text) {
+    const low = ch.toLowerCase(), p = [...(SIGNS[low] ?? low.normalize('NFD'))].filter((c) => /[\p{L}\p{N}]/u.test(c)).join('');
+    if (p) { if (gap) starts.add(s.length); s += p; for (let i = 0; i < p.length; i++) pos.push([at, at + ch.length]); gap = false; }
+    else if (!/\p{M}/u.test(ch)) gap = true;
+    at += ch.length;
+  }
+  return { s, pos, starts };
+}
+
+/** Bold the part of the title that matches what was typed: all of it in one go, otherwise each word. */
 function mark(text, q) {
-  const i = q ? text.toLowerCase().indexOf(q) : -1;
-  return i < 0 ? html`${text}` : html`${text.slice(0, i)}<b>${text.slice(i, i + q.length)}</b>${text.slice(i + q.length)}`;
+  const t = plain(text), hit = new Array(text.length).fill(false);
+  const find = (word, inside) => {
+    const w = plain(word).s;
+    if (!w) return false;
+    let i = t.s.indexOf(w);
+    while (i >= 0 && !t.starts.has(i)) i = t.s.indexOf(w, i + 1);
+    if (i < 0 && inside) i = t.s.indexOf(w);
+    if (i < 0) return false;
+    hit.fill(true, t.pos[i][0], t.pos[i + w.length - 1][1]);
+    return true;
+  };
+  const words = q.split(/\s+/);
+  if (!find(q, words.length < 2)) words.forEach((w) => find(w, w.length > 2));
+  const out = [];
+  for (let i = 0, j; i < text.length; i = j) {
+    for (j = i + 1; j < text.length && hit[j] === hit[i];) j++;
+    out.push(hit[i] ? html`<b>${text.slice(i, j)}</b>` : text.slice(i, j));
+  }
+  return html`${out}`;
 }
 
 function build(hits) {
