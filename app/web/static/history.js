@@ -1,4 +1,4 @@
-import { html, api, get, inMemory, AuthError, plural, dayLabel, toast, confirmModal } from './lib.js';
+import { html, raw, api, get, inMemory, AuthError, plural, dayLabel, toast, confirmModal } from './lib.js';
 import { tr, LOC } from './i18n.js';
 import { $, state, MONTHS, W0, WD, ymd, ic, empty, runs, histRow, refreshRun, bindRuns, popIsOpen, popShut, popOpen, menuSignal, floatPop, reveal, riseIn, goneRow, reduced } from './ui.js';
 
@@ -10,7 +10,8 @@ export const weekNo = (start) => { const t = new Date(step(start, W0 === 6 ? 3 :
 /** "21 – 27 Sep", with the year only when it is not this one. */
 export const weekDates = (start) => { const a = new Date(start + 'T12:00:00'), z = new Date(step(start, 6) + 'T12:00:00'); return new Intl.DateTimeFormat(LOC, { day: 'numeric', month: 'short', year: z.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }).formatRange(a, z); };
 const dayText = (day) => new Date(day + 'T12:00:00').toLocaleDateString(LOC, { weekday: 'short', day: 'numeric', month: 'long' });
-const jumpBar = (day) => html`<div class="inline jump" style="margin:14px 0 6px">
+const jumpBar = (day, q) => html`<div class="inline jump" style="margin:14px 0 6px">
+  ${day ? '' : html`<label class="e-find">${ic('search')}<input class="field" id="histq" type="search" value="${q}" placeholder="${tr('Song or artist')}" aria-label="${tr('Search your history')}" autocomplete="off" spellcheck="false"></label>`}
   ${day ? html`<a class="btn ghost sq" href="/history/${step(day, -1)}" aria-label="${tr('Previous day')}">${ic('back')}</a>` : ''}
   <div class="menu" id="calmenu"><button class="btn ghost" id="calbtn" type="button" aria-haspopup="dialog" aria-expanded="false"><span>${day ? dayText(day) : tr('Go to a day')}</span>${ic('down')}</button>
     <div class="pop cal" role="dialog" aria-label="${tr('Choose a day')}" hidden></div></div>
@@ -145,19 +146,23 @@ async function historyDay(day, navigate) {
   } };
 }
 
-const older = (p, limit = 60) => `history?limit=${limit}&ts=${p.ts}&track=${p.trackId}`;
+const asks = (q) => (q ? '&q=' + encodeURIComponent(q) : '');
+const older = (p, q, limit = 60) => `history?limit=${limit}&ts=${p.ts}&track=${p.trackId}${asks(q)}`;
+const nothing = (q) => (q ? empty('search', 'Nothing found', 'Try another song, artist or album.') : empty('clock', 'Nothing played yet', 'Your listens show up here as soon as they come in.')).__raw;
 export async function historyPage(day, navigate) {
   if (day) return historyDay(day, navigate);
-  const first = await get('history?limit=60');
+  if (!state.kept['/history']) state.historyQ = ''; // a new visit starts with everything; back and forward keep the search
+  let q = state.historyQ || '';
+  const first = await get('history?limit=60' + asks(q));
   const items = [...first.items], want = state.kept['/history'] || 60; // back from an album or artist: as far as you had loaded
   let full = items.length === 60;
   while (full && items.length < want) {
-    const last = items[items.length - 1], limit = inMemory(older(last)) ? 60 : Math.min(200, want - items.length); // in memory in the parts "Load more" got
-    const part = (await get(older(last, limit))).items;
+    const last = items[items.length - 1], limit = inMemory(older(last, q)) ? 60 : Math.min(200, want - items.length); // in memory in the parts "Load more" got
+    const part = (await get(older(last, q, limit))).items;
     items.push(...part); full = part.length === limit;
   }
-  return { title: tr('History'), body: html`<h1 class="ttl">${tr('History')}</h1><p class="muted" id="cnt" style="margin:6px 0 0">${plural(first.total, 'listen', 'listens')}</p>${jumpBar('')}<div id="hist" class="${first.items.length ? 'st' : ''}">${first.items.length ? '' : empty('clock', 'Nothing played yet', 'Your listens show up here as soon as they come in.')}</div>
-    ${full ? html`<button class="btn ghost more" type="button" id="more">${tr('Load more')}</button>` : ''}`,
+  return { title: tr('History'), body: html`<h1 class="ttl">${tr('History')}</h1><p class="muted" id="cnt" aria-live="polite" style="margin:6px 0 0">${plural(first.total, 'listen', 'listens')}</p>${jumpBar('', q)}<div id="hist" class="${first.items.length ? 'st' : ''}">${first.items.length ? '' : raw(nothing(q))}</div>
+    <button ${full ? '' : 'hidden'} class="btn ghost more" type="button" id="more">${tr('Load more')}</button>`,
   after() {
     calHook($('#calmenu'), '', (d) => navigate('/history/' + d));
     const box = $('#hist'); let last = '', cursor = null, list = null;
@@ -188,14 +193,32 @@ export async function historyPage(day, navigate) {
     bindRuns(box);
     bindDelete(box, () => {
       $('#cnt').textContent = plural(--total, 'listen', 'listens');
-      if (!box.querySelector('.row') && $('#more')?.hidden !== false) box.innerHTML = empty('clock', 'Nothing played yet', 'Your listens show up here as soon as they come in.').__raw;
+      if (!box.querySelector('.row') && $('#more').hidden) box.innerHTML = nothing(q);
     });
     const more = $('#more');
-    more?.addEventListener('click', async () => {
+    let t, seq = 0;
+    $('#histq').addEventListener('input', (e) => {
+      clearTimeout(t);
+      t = setTimeout(async () => {
+        const to = e.target.value.trim(), mine = ++seq;
+        if (to === q || !box.isConnected) return;
+        let d;
+        try { d = await get('history?limit=60' + asks(to), true); } catch { return; /* offline: what is there stays */ }
+        if (mine !== seq || !box.isConnected) return; // a slower answer to an older term
+        q = state.historyQ = to; state.kept['/history'] = 60;
+        total = d.total; $('#cnt').textContent = plural(total, 'listen', 'listens');
+        last = ''; tail = cursor = list = null;
+        box.innerHTML = d.items.length ? '' : nothing(q); box.classList.toggle('st', d.items.length > 0);
+        add(d.items); more.hidden = d.items.length < 60;
+      }, 150);
+    });
+    more.addEventListener('click', async () => {
       if (loading) return; // a double click would fetch the same page twice
       loading = true; more.disabled = true;
+      const mine = seq;
       try {
-        const d = await get(older(cursor), true);
+        const d = await get(older(cursor, q), true);
+        if (mine !== seq) return; // searched for something else meanwhile
         add(d.items); state.kept['/history'] = (state.kept['/history'] || 60) + d.items.length; if (d.items.length < 60) more.hidden = true;
       } catch { /* the button stays; try again */ } finally { loading = false; more.disabled = false; }
     });

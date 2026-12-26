@@ -272,9 +272,23 @@ func (s *Server) apiClimbers(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, items)
 }
 
+// apiHistory lists listens, newest first: everything, ?q= for a song, artist or album, or ?of= for one track.
+// ts and track say after which listen to go on.
 func (s *Server) apiHistory(w http.ResponseWriter, r *http.Request) {
 	ts, _ := strconv.ParseInt(r.URL.Query().Get("ts"), 10, 64)
 	tr, _ := strconv.ParseInt(r.URL.Query().Get("track"), 10, 64)
+	of, _ := strconv.ParseInt(r.URL.Query().Get("of"), 10, 64)
+	q := []rune(strings.TrimSpace(r.URL.Query().Get("q")))
+	if of > 0 || len(q) > 0 {
+		rows, n, err := s.St.FindListens(string(q[:min(len(q), 100)]), max(of, 0), qInt(r, "limit", 60), ts, tr)
+		if err != nil {
+			s.Log.Error("history search", "err", err)
+			jsonErr(w, 500, "Something went wrong")
+			return
+		}
+		jsonOK(w, map[string]any{"items": rows, "total": n})
+		return
+	}
 	rows, err := s.St.Recent(qInt(r, "limit", 60), ts, tr)
 	if err != nil {
 		jsonErr(w, 500, "Something went wrong")

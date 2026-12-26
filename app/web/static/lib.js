@@ -133,7 +133,7 @@ export function dayLabel(ts) {
   const d = new Date(ts * 1000), t = new Date();
   const a = new Date(d.getFullYear(), d.getMonth(), d.getDate()), b = new Date(t.getFullYear(), t.getMonth(), t.getDate());
   const diff = Math.round((b - a) / 864e5);
-  return diff === 0 ? tr('Today') : diff === 1 ? tr('Yesterday') : d.toLocaleDateString(LOC, { weekday: 'long', day: 'numeric', month: 'long' });
+  return diff === 0 ? tr('Today') : diff === 1 ? tr('Yesterday') : d.toLocaleDateString(LOC, { weekday: 'long', day: 'numeric', month: 'long', year: d.getFullYear() === t.getFullYear() ? undefined : 'numeric' });
 }
 
 /* ---- generated artwork: flat sleeves, used until/unless a real image exists ---- */

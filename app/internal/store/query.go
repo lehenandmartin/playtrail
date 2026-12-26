@@ -156,6 +156,38 @@ func (s *Store) Recent(limit int, beforeTS, beforeTrack int64) ([]Play, error) {
 	return scanPlays(rows, err)
 }
 
+// FindListens is Recent for one track, or (track 0) for the songs whose title, artist or album matches q.
+// total counts every listen that matches, not only the ones returned.
+func (s *Store) FindListens(q string, track int64, limit int, beforeTS, beforeTrack int64) (plays []Play, total int, err error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	if beforeTS == 0 {
+		beforeTS = 1 << 62
+	}
+	found, arg := `SELECT ?1`, any(track)
+	if track == 0 {
+		q = typed(q)
+		arg = q
+		found = `SELECT item_id FROM aliases WHERE kind='track' AND lgmatch(key,?1)<9
+			UNION SELECT track_id FROM track_artists WHERE artist_id IN (SELECT item_id FROM aliases WHERE kind='artist' AND lgmatch(key,?1)<9)
+			UNION SELECT id FROM tracks WHERE album_id IN (SELECT item_id FROM aliases WHERE kind='album' AND lgmatch(key,?1)<3)` // <3: not in the middle of a word, as the list does not show the album
+		if strings.Contains(q, " ") {
+			found += ` UNION SELECT t.id FROM artists a JOIN track_artists ta ON ta.artist_id=a.id JOIN tracks t ON t.id=ta.track_id
+				WHERE lgany(a.name,?1) AND lgmatch(a.name||' '||t.title,?1)<9`
+		}
+	}
+	with := `WITH found(id) AS MATERIALIZED (` + found + `) `
+	if err = s.DB.QueryRow(with+`SELECT coalesce(sum(plays),0) FROM track_stats WHERE track_id IN (SELECT id FROM found)`, arg).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.DB.Query(with+`SELECT l.ts,l.client,t.id,t.title,`+artistRefs+`,al.id,al.image FROM (
+		SELECT * FROM listens WHERE track_id IN (SELECT id FROM found) AND (ts,track_id) < (?2,?3) ORDER BY ts DESC, track_id DESC LIMIT ?4) l
+		JOIN tracks t ON t.id=l.track_id JOIN albums al ON al.id=t.album_id ORDER BY l.ts DESC, l.track_id DESC`, arg, beforeTS, beforeTrack, limit)
+	plays, err = scanPlays(rows, err)
+	return plays, total, err
+}
+
 // scanPlays reads the rows of a plays query (ts, client, track id, title, artists, album id, image).
 func scanPlays(rows *sql.Rows, err error) ([]Play, error) {
 	if err != nil {
@@ -281,7 +313,8 @@ func (s *Store) GetAlbum(id int64) (*Album, error) {
 	}
 	s.DB.QueryRow(`SELECT count(*),coalesce(max(l.ts),0) FROM listens l JOIN tracks t ON t.id=l.track_id WHERE t.album_id=?`, id).Scan(&al.Plays, &al.Last)
 	al.Seconds, _ = s.Seconds(0, 0, 0, id)
-	rows, err := s.DB.Query(`SELECT t.id,t.title,t.duration,coalesce(st.plays,0) FROM tracks t LEFT JOIN track_stats st ON st.track_id=t.id
+	rows, err := s.DB.Query(`SELECT t.id,t.title,t.duration,coalesce(st.plays,0),
+		(SELECT coalesce(max(ts),0) FROM listens WHERE track_id=t.id) FROM tracks t LEFT JOIN track_stats st ON st.track_id=t.id
 		WHERE t.album_id=? ORDER BY t.id`, id)
 	if err != nil {
 		return nil, err
@@ -290,7 +323,7 @@ func (s *Store) GetAlbum(id int64) (*Album, error) {
 	al.Tracks = []Item{}
 	for n := 1; rows.Next(); n++ {
 		it := Item{N: n}
-		if err := rows.Scan(&it.ID, &it.Title, &it.Dur, &it.Count); err != nil {
+		if err := rows.Scan(&it.ID, &it.Title, &it.Dur, &it.Count, &it.Last); err != nil {
 			return nil, err
 		}
 		al.Tracks = append(al.Tracks, it)

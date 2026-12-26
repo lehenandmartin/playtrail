@@ -69,3 +69,41 @@ func TestSearchTheWayPeopleType(t *testing.T) {
 		t.Errorf("pictures window = %v, %v", got, err)
 	}
 }
+
+func TestFindListensTellsWhen(t *testing.T) {
+	st := open(t)
+	add(t, st, "Stipp", "H-Tool 1", 1000)
+	add(t, st, "Stipp", "H-Tool 2", 2000)
+	add(t, st, "Stipp", "H-Tool 1", 5000)
+	add(t, st, "Other", "Something", 6000)
+	when := func(q string, track int64, limit int, ts, tr int64) (out []int64, total int, id int64) {
+		t.Helper()
+		plays, total, err := st.FindListens(q, track, limit, ts, tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range plays {
+			out, id = append(out, p.TS), p.TrackID
+		}
+		return out, total, id
+	}
+	got, total, id := when("htool 1", 0, 60, 0, 0)
+	if total != 2 || len(got) != 2 || got[0] != 5000 || got[1] != 1000 {
+		t.Fatalf("htool 1: %v of %d, want 5000 and 1000", got, total)
+	}
+	if got, total, _ := when("", id, 1, 0, 0); total != 2 || len(got) != 1 || got[0] != 5000 {
+		t.Fatalf("one track: %v of %d", got, total)
+	}
+	if got, _, _ := when("", id, 5, 5000, id); len(got) != 1 || got[0] != 1000 { // the next part goes on after the last one
+		t.Fatalf("next part: %v", got)
+	}
+	for q, n := range map[string]int{"stipp": 3, "stipp 2": 1, "record": 4, "nothing here": 0} { // artist, artist and title, album
+		if _, total, _ := when(q, 0, 60, 0, 0); total != n {
+			t.Errorf("%q finds %d listens, want %d", q, total, n)
+		}
+	}
+	al, err := st.GetAlbum(1)
+	if err != nil || al.Tracks[0].Last != 5000 {
+		t.Fatalf("last listen of a track on its album: %+v, %v", al, err)
+	}
+}

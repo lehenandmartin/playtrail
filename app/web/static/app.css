@@ -181,6 +181,13 @@ i.mono{display:inline-block;width:18px;height:18px;flex:none;vertical-align:midd
 .row.sub::before{content:"";opacity:1;z-index:auto;inset:auto;position:absolute;left:calc(var(--col) + 18px);top:50%;margin-top:-4px;width:8px;height:8px;border-radius:50%;background:var(--text-3)}
 .row.sub .meta .s{margin:0} .row.sub .del{width:32px;height:32px} .subs>div>.row.sub:last-child{margin-bottom:8px}
 @media (pointer:coarse){.row.sub{min-height:44px} .row.sub .del{width:44px;height:44px}}
+/* a track on its album: the same timeline, under the track number */
+.row.trk{min-height:52px} .tk:not(.run){border-bottom:.5px solid var(--line)} .tk:last-child{border-bottom:0}
+.run.tk{--col:-9px} .tk .runbtn{margin-left:0;min-width:66px;justify-content:flex-end} .tk .row.sub{padding-left:34px;cursor:pointer;color:inherit}
+@media (hover:hover){.tk .row.sub:hover .s{color:var(--text)}}
+.tkmore{display:block;margin:0 0 8px 34px;min-height:36px;padding:0;border:0;background:none;color:var(--accent-text);font:600 13.5px var(--text-f);cursor:pointer} .tkmore:disabled{opacity:.5}
+@media (pointer:coarse){.tkmore{min-height:44px}}
+@media (max-width:520px){.tk .last{display:none} .row.trk{gap:10px} .tk .row.sub{padding-left:30px} .tkmore{margin-left:30px}}
 .row .r b{color:var(--text);font-weight:600}
 .del{margin-left:6px;border:0;background:none;color:var(--text-3);width:36px;height:36px;border-radius:var(--r-s);display:grid;place-items:center;cursor:pointer;flex:none;opacity:0;transition:opacity var(--fast),color var(--mid),transform var(--mid) var(--ease)}
 @media (pointer:coarse){.del{width:44px;height:44px}}
@@ -485,8 +492,8 @@ body.tinted .chart .b.z{background:var(--line)}
 .jump a{position:relative;padding:7px 14px;border-radius:999px;background:var(--fill);font:500 14px var(--text-f);color:var(--quiet);transition:transform var(--mid) var(--ease)}
 @media (hover:hover){.jump a:hover{color:var(--text);background:var(--fill-2)}}
 .jump a::after{content:"";position:absolute;inset:-7px -2px}
-#calbtn>span{white-space:nowrap}
-@media (max-width:600px){.jump{flex-wrap:nowrap;gap:8px}.jump .menu{flex:1;min-width:0}.jump .menu>.btn{width:100%}.jump .menu>.btn>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}} /* day bar stays on one line on a phone */
+#calbtn>span{white-space:nowrap} .jump .e-find{flex:0 1 320px;min-width:0} .jump .e-find .field{width:100%} .jump .e-find .i{z-index:1}
+@media (max-width:600px){.jump{flex-wrap:nowrap;gap:8px}.jump .menu{flex:1;min-width:0}.jump .e-find{flex:1.3}.jump .menu>.btn{width:100%}.jump .menu>.btn>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}} /* day bar stays on one line on a phone */
 .card{isolation:isolate} /* lists without a grey surface, as on Home */
 .dayg{margin-top:36px}
 .dayh{position:relative;display:inline-flex;align-items:center;gap:2px;margin:0 0 10px;font:650 20px var(--display);letter-spacing:-.02em}

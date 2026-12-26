@@ -1,6 +1,7 @@
-import { html, raw, get, fmtNum, fmtDate, dur, ago, sleeve, avatar, imgTag, hours } from './lib.js';
-import { tr } from './i18n.js';
-import { state, bars, monthAt, monthLabelAt, topList, tile, facts } from './ui.js';
+import { html, raw, get, fmtNum, fmtDate, hm, dur, ago, sleeve, avatar, imgTag, hours } from './lib.js';
+import { tr, LOC } from './i18n.js';
+import { appTag } from './apps.js';
+import { state, ic, ymd, bars, monthAt, monthLabelAt, topList, tile, facts } from './ui.js';
 
 let editMod = null;
 /** Edit, once. app.js asks for it as soon as the app is open, so the first artist or album does not wait for it. No connection: the next page tries again. */
@@ -20,7 +21,47 @@ export async function artistPage(id, editHooks) {
   after: () => ed?.bindEdit('artist', a, editHooks) };
 }
 
-const trackLine = (t, n) => html`<div class="row trk" style="min-height:52px;cursor:default"><span class="rk num">${n}</span><div class="meta"><div class="t">${t.title}</div></div><div class="r num">${t.count}×</div><div class="r num" style="width:44px">${dur(t.dur)}</div></div>`;
+const day = (ts, opts) => { const d = new Date(ts * 1000); return d.toLocaleDateString(LOC, { day: 'numeric', month: 'short', ...opts, ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
+const heard = (ts) => (Date.now() / 1000 - ts < 7 * 86400 ? ago(ts) : day(ts));
+/** A track on its album: the last time you played it, and a click shows every time. */
+const trackLine = (t, n) => {
+  const line = html`<span class="rk num">${n}</span><div class="meta"><div class="t">${t.title}</div></div>`, length = html`<div class="r num" style="width:44px">${dur(t.dur)}</div>`;
+  if (!t.count) return html`<div class="tk"><div class="row trk" style="cursor:default">${line}<div class="r num">0×</div>${length}</div></div>`;
+  return html`<div class="run tk" data-of="${t.id}"><div class="row trk head">${line}<div class="r last">${heard(t.last)}</div><button class="runbtn num" type="button" aria-expanded="false" aria-label="${tr('Show when you played {title}', { title: t.title })}"><b>${t.count}×</b>${ic('down')}</button>${length}</div><div class="subs" inert><div></div></div></div>`;
+};
+const PART = 10;
+const listenLine = (p) => html`<a class="row sub" href="/history/${ymd(new Date(p.ts * 1000))}"><div class="meta"><div class="s">${day(p.ts, { weekday: 'short', month: 'long' })} <span class="num">${hm(p.ts)}</span></div></div><div class="r">${p.client ? appTag(p.client) : ''}</div></a>`;
+/** Opens the times of a track; they are asked for as soon as the row is pressed. */
+function bindTimes(view) {
+  const asked = new Map();
+  const part = (run, after) => get(`history?of=${run.dataset.of}&limit=${PART}${after}`);
+  const first = (run) => { if (!asked.has(run)) asked.set(run, part(run, '').catch(() => { asked.delete(run); return null; })); return asked.get(run); };
+  const add = (run, items) => {
+    const box = run.querySelector('.subs>div'), last = items.at(-1), full = items.length === PART;
+    box.querySelector('.tkmore')?.remove();
+    box.insertAdjacentHTML('beforeend', items.map((p) => listenLine(p).__raw).join('') + (full ? html`<button class="tkmore" type="button" data-after="&ts=${last.ts}&track=${last.trackId}">${tr('Load more')}</button>`.__raw : ''));
+  };
+  view.querySelectorAll('.run.tk').forEach((run) => {
+    const head = run.querySelector('.head'), btn = run.querySelector('.runbtn'), subs = run.querySelector('.subs');
+    head.addEventListener('pointerdown', () => first(run));
+    head.addEventListener('click', async () => {
+      const open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', String(open)); subs.inert = !open;
+      if (open && !subs.querySelector('.sub')) {
+        const d = await first(run);
+        if (!d) { btn.setAttribute('aria-expanded', 'false'); subs.inert = true; return; } // offline: try again
+        if (!subs.querySelector('.sub')) add(run, d.items);
+      }
+      run.classList.toggle('open', btn.getAttribute('aria-expanded') === 'true'); // it may have been closed again meanwhile
+    });
+    subs.addEventListener('click', async (e) => {
+      const b = e.target.closest('.tkmore'); if (!b || b.disabled) return;
+      const kb = b.matches(':focus-visible'), at = subs.querySelectorAll('.sub').length;
+      b.disabled = true;
+      try { add(run, (await part(run, b.dataset.after)).items); if (kb) subs.querySelectorAll('.sub')[at]?.focus({ preventScroll: true }); } catch { b.disabled = false; }
+    });
+  });
+}
 /** Tracks of an album; multi-disc albums (layout from MusicBrainz) get a heading per disc and number from 1 on each disc. */
 function discList(a) {
   if (!a.discs?.length) return html`<div class="list">${a.tracks.map((t) => trackLine(t, t.n))}</div>`;
@@ -37,7 +78,7 @@ export async function albumPage(id, editHooks) {
       ${facts([[fmtNum(a.plays), a.plays === 1 ? 'listen' : 'listens'], [hours(a.seconds), 'listening time'], [fmtNum(a.tracks.length), a.tracks.length === 1 ? 'track' : 'tracks'], [a.last ? ago(a.last) : '-', 'last played']])}${ed ? html`<div class="inline actions">${ed.editButton()}</div>` : ''}</div></div>
     ${ed ? ed.editPanel('album', a) : ''}
     <h2>${tr('Tracks')}</h2>${discList(a)}`,
-  after: () => ed?.bindEdit('album', a, editHooks) };
+  after: () => { bindTimes(document.querySelector('#view')); ed?.bindEdit('album', a, editHooks); } };
 }
 
 /** An artist or album before its data is in: what the tapped cover already tells, and grey where the rest comes. null: that cover tells too little. */

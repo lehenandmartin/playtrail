@@ -100,7 +100,7 @@
   & .hero:has(>.sl)::before{content:"";position:absolute;z-index:-1;left:126px;bottom:8px;width:304px;height:304px;border-radius:50%;box-shadow:0 10px 30px -8px var(--under);animation:shelfdisc .7s var(--out) .42s backwards;
     background:radial-gradient(circle,var(--bg) 0 1.6%,transparent 1.9%),radial-gradient(circle,var(--accent-fill) 0 16.6%,transparent 17%),conic-gradient(from 25deg,#ffffff00 0 8%,#ffffff24 13%,#ffffff00 19% 58%,#ffffff24 63%,#ffffff00 69%),repeating-radial-gradient(circle,#131315 0 1.4px,#222226 1.8px 2.6px)}
   & main.still .hero::before,& main#view.still .hero::before{animation:none}
-  & #view>.hero~.list:has(>.trk){display:block;columns:2;column-gap:48px} & .row.trk{break-inside:avoid}
+  & #view>.hero~.list:has(>.tk){display:block;columns:2;column-gap:48px} & .tk{display:block;break-inside:avoid} & .run.tk.open .subs{margin:0}
 
   /* ===== Year overview ===== */
   & .ybanner{--r:var(--r-l);margin-bottom:14px} & .ystrip{gap:18px;padding:0 2px;margin:0 0 22px} & .ystrip button{min-height:48px;padding:4px 0;border-radius:0;&::before,&::after,& .yg{display:none}} & .ystrip button[aria-pressed=true]{color:var(--text)} & .ystrip .ythumb{top:auto;bottom:0;height:2px;border-radius:0;background:var(--accent)} & .ystrip:has(.ythumb){margin-inline:0;padding-inline:2px}
@@ -148,7 +148,7 @@
     /* a long name stays under the medal and the count */
     & #view :is(.hcols,.ymain:not(:has(.yposter))) .list.rank>.row:first-child:nth-last-child(n+5) .t,& .cphero strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;padding-bottom:.14em;margin-bottom:-.14em} & .cphero small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     & .hero,& .hero:has(>.sl){grid-template-columns:minmax(0,1fr);gap:20px;justify-items:start;text-align:left} & .hero :is(.sl,.av){width:min(250px,62vw)} & .hero:has(>.sl)::before{--d:min(236px,58vw);width:var(--d);height:var(--d);left:min(92px,23vw);top:7px;bottom:auto} & .hero :is(h1.ttl,.sk){margin-inline:0} & .hero :is(.facts,.actions){justify-content:flex-start}
-    & #view>.hero~.list:has(>.trk){columns:1} & .ymain.ymain{gap:22px;grid-template-columns:minmax(0,1fr)} & .yposter{min-height:330px} & .ymain .list.rank>.row .r{opacity:1!important}
+    & #view>.hero~.list:has(>.tk){columns:1} & .ymain.ymain{gap:22px;grid-template-columns:minmax(0,1fr)} & .yposter{min-height:330px} & .ymain .list.rank>.row .r{opacity:1!important}
   }
 
   /* a tablet: the phone's edges, but more next to each other */
