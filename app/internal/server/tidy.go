@@ -17,9 +17,9 @@ const (
 	copyStamp  = "20060102-150405.000"
 )
 
-var safetyName = regexp.MustCompile(`^before-(?:merge|restore)-(\d{8}-\d{6}\.\d{3})\.db$`)
+var safetyName = regexp.MustCompile(`^before-(?:merge|restore|artist-split)-(\d{8}-\d{6}\.\d{3})\.db$`)
 
-// safetyCopy saves the database as it is now; why is "merge" or "restore".
+// safetyCopy saves the database as it is now; why is "merge", "restore" or "artist-split".
 func (s *Server) safetyCopy(why string) error {
 	dir := filepath.Join(s.Cfg.DataDir, "backups")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

@@ -17,7 +17,7 @@ func TestOldSafetyCopiesGo(t *testing.T) {
 	}
 	day := 24 * time.Hour
 	keep := []string{name("merge", day), name("restore", 2*day), "my-own-copy.db", "before-merge-notes.db"}
-	files := append(slices.Clone(keep), name("merge", 5*day), name("restore", 6*day), name("merge", 40*day))
+	files := append(slices.Clone(keep), name("merge", 5*day), name("restore", 6*day), name("merge", 40*day), name("artist-split", 50*day))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
