@@ -81,6 +81,7 @@ func (k koitoListen) listen() store.Listen {
 			}
 		}
 	}
+	l.Exact = len(l.Artists) > 1 // Koito named them apart
 	for _, m := range mbids {
 		if m == "" { // only when every artist has one, so they stay in step with the names
 			return l

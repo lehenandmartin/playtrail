@@ -144,7 +144,7 @@ func TestKoitoExport(t *testing.T) {
 		t.Fatalf("got %d listens, want 2", len(got))
 	}
 	l := got[0]
-	if l.Track != "Tune" || l.Album != "Record" || strings.Join(l.Artists, "|") != "Band|Guest" || l.TS != 1797694992 || l.Duration != 214 || l.Client != "navidrome" {
+	if l.Track != "Tune" || l.Album != "Record" || strings.Join(l.Artists, "|") != "Band|Guest" || !l.Exact || l.TS != 1797694992 || l.Duration != 214 || l.Client != "navidrome" {
 		t.Errorf("first listen: %+v", l)
 	}
 	if l.TrackMBID != "11111111-1111-1111-1111-111111111111" || l.ArtistMBIDs != nil {
