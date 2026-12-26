@@ -1,6 +1,7 @@
 // Settings → Library → Pictures: choose a picture for everything that has none (or has the wrong one), one after the other.
 // The suggestions are also in the Edit window (edit.js). They come from this server; the browser never contacts the sources.
-import { html, api, AuthError, fmtNum, plural, toast, sleeve, avatar, nudge, dropZone } from './lib.js';
+import { html, api, AuthError, fmtNum, plural, toast, sleeve, avatar, nudge } from './lib.js';
+import { dropZone } from './drop.js';
 import { tr } from './i18n.js';
 import { ic, empty, reduced } from './ui.js';
 import { seg, place, activate } from './seg.js';
@@ -83,7 +84,7 @@ export function takePictures(box, { mark, ready, noLinks, give, signal }) {
     const f = [...(e.clipboardData?.files || [])].find((x) => x.type.startsWith('image/'));
     if (f) { e.preventDefault(); file(f); } else if (!e.target.matches?.('input, textarea') && link((e.clipboardData?.getData('text/plain') || '').trim())) e.preventDefault();
   }, { signal });
-  dropZone(box, { mark, ready, links: true, signal, drop: (dt) => {
+  dropZone(box, { mark, text: 'Drop your picture here', ready, links: true, signal, drop: (dt) => {
     if (dt.files[0]) file(dt.files[0]); else link(dt.getData('text/uri-list').split('\n').find((l) => l && !l.startsWith('#'))?.trim() || '');
   } });
   return { file, link };

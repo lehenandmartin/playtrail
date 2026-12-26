@@ -188,8 +188,15 @@ html:has(body.pal-open),html:has(.sheet:not([hidden])){overflow:hidden}
 .pic-d{position:relative;display:flex;flex-direction:column;min-height:0;min-width:0}
 .pic-s{flex:1;min-height:0;display:flex;flex-direction:column;gap:18px;overflow-y:auto;overscroll-behavior:contain;padding:20px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .pic-d .void{margin:auto} .pic-d .sug{gap:16px 14px}
-.sheet-card.drop{outline:2px solid var(--accent);outline-offset:-2px} /* an outline stays put while the card scrolls */
-.pic-d.drop::after{content:"";position:absolute;inset:8px;border-radius:var(--r-m);box-shadow:inset 0 0 0 2px var(--accent);pointer-events:none}
+/* while a file is over the page: a dark box over every place that takes it (drop.js), black in every theme */
+.dropping{position:relative} .dropping>:not(.dz){transition:filter var(--mid)} .blurred>:not(.dz){filter:var(--blur)} /* the content itself is blurred: behind glass that is see-through, a backdrop-filter leaves the sharp text visible */
+.dz{position:absolute;left:8px;right:8px;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:12px;pointer-events:none;border-radius:var(--r-m);color:#fff;background:light-dark(rgba(10,10,12,.8),rgba(10,10,12,.6));box-shadow:inset 0 0 0 1px rgba(255,255,255,.16);font:600 17px/1.3 var(--text-f);text-align:center;opacity:0;transition:opacity var(--mid),background var(--mid),box-shadow var(--mid)}
+.dz.in{opacity:1} .dz.on{background:light-dark(rgba(10,10,12,.88),rgba(10,10,12,.74));box-shadow:inset 0 0 0 2px var(--accent)}
+.dz .i{width:30px;height:30px;transition:transform var(--slow) var(--spring)} .dz.on .i{transform:translateY(-4px) scale(1.12)}
+.part>.dz{left:-12px;right:-12px} .sheet-card>.dz{left:0;right:0;border-radius:inherit}
+:root[data-blur=off] .dz,:root[data-blur=off] .dz.on{background:#0a0a0c}
+@media (prefers-reduced-transparency:reduce){.dz,.dz.on{background:#0a0a0c} .blurred>:not(.dz){filter:none}}
+@media (prefers-reduced-motion:reduce){.dz,.dz .i,.dropping>:not(.dz){transition:none} .dz.on .i{transform:none}}
 .pic-h{display:flex;align-items:center;gap:16px} .pic-h :is(.sl,.av){width:76px} .pic-h .meta{flex:1;min-width:0} .pic-h h3{margin:0;font:650 20px/1.2 var(--display);letter-spacing:-.02em;outline:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden} .pic-h p{margin:4px 0 0;color:var(--text-2);font-size:14px}
 .pics .pic-back{display:none}
 .pic-own{display:flex;gap:10px;margin-top:auto;padding-top:4px} .pic-own .inline{flex:1;flex-wrap:nowrap;margin:0} .pic-own .field{flex:1;min-width:0} .pic-own .btn{flex:none;min-height:44px}

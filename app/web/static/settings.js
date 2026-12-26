@@ -14,7 +14,8 @@ import { picker, wirePickers } from './ctxmenu.js';
 import { state, userAvatar, profileName, reveal, ls, ymd, betaTitle, foldSays, rewindYear, isNew, syncNews, sawNews } from './ui.js';
 import { calHook } from './history.js';
 import { timeHook } from './timepick.js';
-import { html, raw, api, apiDownload, dropPictures, dropZone, AuthError, fmtNum, plural, fmtDate, ago, toast, confirmModal, checkUpdate, morph, nudge } from './lib.js';
+import { html, raw, api, apiDownload, dropPictures, AuthError, fmtNum, plural, fmtDate, ago, toast, confirmModal, checkUpdate, morph, nudge } from './lib.js';
+import { dropZone } from './drop.js';
 
 const $ = (s) => document.querySelector(s);
 
@@ -296,7 +297,7 @@ export async function settingsPage() {
       act(e.target.querySelector('[type=submit]'), () => apiDownload('export/listens', 'playtrail-listens.' + format, { format }), tr('Downloaded'));
     });
     /** Files dropped on a card are chosen, as with its button; importing or restoring still takes a click. */
-    const dropFiles = (f, many) => { if (f) dropZone(f.closest('.part'), { ready: () => !f.file.disabled, drop: (dt) => {
+    const dropFiles = (f, many) => { if (f) dropZone(f.closest('.part'), { text: many ? 'Drop your files here' : 'Drop your backup here', ready: () => !f.file.disabled, drop: (dt) => {
       if ([...dt.items].some((i) => i.webkitGetAsEntry?.()?.isDirectory)) { toast(tr('Drop the files themselves, not the folder')); return; }
       if (!many && dt.files.length > 1) { toast(tr('Drop one file')); return; }
       f.file.files = dt.files; f.file.dispatchEvent(new Event('change'));

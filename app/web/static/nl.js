@@ -377,6 +377,7 @@ export default {
   'Back to the list': 'Terug naar de lijst',
   'Paste a link to a picture': 'Plak een link naar een afbeelding',
   'Pictures from a link are switched off in Settings → Privacy.': 'Afbeeldingen via een link staan uit bij Instellingen → Privacy.',
+  'Drop your picture here': 'Sleep je afbeelding hierheen', 'Drop your files here': 'Sleep je bestanden hierheen', 'Drop your backup here': 'Sleep je back-up hierheen', 'Let go': 'Laat maar los',
   'You can also drop the files here.': 'Je kunt de bestanden ook hierheen slepen.', 'You can also drop the backup here.': 'Je kunt de back-up ook hierheen slepen.',
   'Drop the files themselves, not the folder': 'Sleep de bestanden zelf, niet de map', 'Drop one file': 'Sleep één bestand',
   'You can also paste a picture or drop it here.': 'Je kunt een afbeelding ook plakken of hierheen slepen.',

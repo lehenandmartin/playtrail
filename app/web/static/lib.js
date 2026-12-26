@@ -311,28 +311,6 @@ export function confirmModal(msg, opts = {}) {
   });
 }
 
-let inPage = false, watched = false;
-const hasFiles = (e) => Boolean(e.dataTransfer?.types.includes('Files'));
-/** Drop files on `el`, or a link too with `links`. `mark` has class "drop" while it can land; ready() says whether it may.
- *  A file that lands just beside it does nothing: by itself the browser would leave the page and open that file. */
-export function dropZone(el, { mark = el, ready = () => true, links = false, drop, signal }) {
-  if (!watched) {
-    watched = true;
-    addEventListener('dragstart', () => { inPage = true; }, true); // a picture or link of the page itself is not something to add
-    for (const type of ['dragend', 'drop', 'pointerdown']) addEventListener(type, () => { setTimeout(() => { inPage = false; }); }, true);
-    addEventListener('dragover', (e) => { if (hasFiles(e) && !e.defaultPrevented) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
-    addEventListener('drop', (e) => { if (hasFiles(e)) e.preventDefault(); });
-  }
-  const can = (e) => !inPage && (hasFiles(e) || (links && e.dataTransfer?.types.includes('text/uri-list'))) && ready();
-  let deep = 0; // dragenter and dragleave also come from everything inside
-  const off = () => { deep = 0; mark.classList.remove('drop'); };
-  const on = (type, fn) => el.addEventListener(type, fn, { signal });
-  on('dragenter', (e) => { if (can(e)) { e.preventDefault(); deep++; mark.classList.add('drop'); } });
-  on('dragleave', () => { if (--deep <= 0) off(); });
-  on('dragover', (e) => { if (can(e)) e.preventDefault(); });
-  on('drop', (e) => { const ok = can(e); off(); if (ok) { e.preventDefault(); drop(e.dataTransfer); } });
-}
-
 /** Before 0.6 every browser remembered for itself whether to look for updates. Whoever had that off keeps it off, now on the server. */
 export async function keepUpdatesOff() {
   let off = false;
