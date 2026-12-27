@@ -30,6 +30,7 @@ export default {
   'Listening days': 'Jours d’écoute',
   'Busiest day': 'Jour le plus chargé',
   '{month} belonged to': '{month} a été marqué par',
+  '{year} belonged to': '{year} a été marquée par',
   '{n}% of your month': '{n} % de ton mois',
   'Top {n} artists': 'Top {n} des artistes',
   'Top {n} albums': 'Top {n} des albums',
