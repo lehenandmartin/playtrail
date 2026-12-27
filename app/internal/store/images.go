@@ -111,10 +111,18 @@ func (s *Store) SetImage(kind string, id int64, image string) error {
 	if err != nil {
 		return err
 	}
-	if _, err = s.DB.Exec(`UPDATE `+table+` SET image=? WHERE id=?`, image, id); err != nil {
+	return setImage(s.DB, table, kind, id, image)
+}
+
+func setImage(q execer, table, kind string, id int64, image string) error {
+	r, err := q.Exec(`UPDATE `+table+` SET image=? WHERE id=?`, image, id)
+	if err != nil {
 		return err
 	}
-	return keepUnplayed(s.DB, kind, id)
+	if n, _ := r.RowsAffected(); n == 0 { // merged into another one or removed meanwhile
+		return ErrItemGone
+	}
+	return keepUnplayed(q, kind, id)
 }
 
 // Image returns the stored picture id for an artist or album, or "" when unset.
@@ -128,9 +136,33 @@ func (s *Store) Image(kind string, id int64) string {
 	return img
 }
 
-// DeleteUnreferencedImage removes cached image files for ids no longer referenced by any artist or album, nor by a merge that can be undone.
+// HoldImages keeps every picture file where it is until the function it returns is called: a backup is being written.
+func (s *Store) HoldImages(dir string) func() {
+	s.holdMu.Lock()
+	defer s.holdMu.Unlock()
+	s.holds++
+	return func() {
+		s.holdMu.Lock()
+		s.holds--
+		var ids []string
+		if s.holds == 0 {
+			ids, s.held = s.held, nil
+		}
+		s.holdMu.Unlock()
+		s.DeleteUnreferencedImage(dir, ids...)
+	}
+}
+
+// DeleteUnreferencedImage removes cached image files for ids no longer referenced by any artist or album, nor by a merge or a choice
+// that can be undone.
 func (s *Store) DeleteUnreferencedImage(dir string, ids ...string) {
 	if dir == "" {
+		return
+	}
+	s.holdMu.Lock()
+	defer s.holdMu.Unlock()
+	if s.holds > 0 {
+		s.held = append(s.held, ids...)
 		return
 	}
 	for _, img := range ids {
@@ -139,7 +171,8 @@ func (s *Store) DeleteUnreferencedImage(dir string, ids ...string) {
 		}
 		var refs int
 		if s.DB.QueryRow(`SELECT (SELECT count(*) FROM artists WHERE image=?) + (SELECT count(*) FROM albums WHERE image=?) + (SELECT count(*) FROM settings WHERE k='avatar' AND v=?)
-			+ (SELECT count(*) FROM merges WHERE from_image=? OR into_image=?)`, img, img, img, img, img).Scan(&refs) == nil && refs == 0 {
+			+ (SELECT count(*) FROM merges WHERE from_image=? OR into_image=?)
+			+ (SELECT count(*) FROM settings WHERE k=? OR k>? AND k<?)`, img, img, img, img, img, oldPicture+img, oldPicture+img+":", oldPicture+img+";").Scan(&refs) == nil && refs == 0 {
 			_ = os.RemoveAll(filepath.Join(dir, img[:2], img))
 		}
 	}
@@ -234,6 +267,12 @@ func (s *Store) CountMissingImages() (albums, artists int) {
 	s.DB.QueryRow(`SELECT count(*) FROM albums x WHERE (image IS NULL OR image='') AND coalesce(` + ownPicture("album") + `,'')!='none'`).Scan(&albums)
 	s.DB.QueryRow(`SELECT count(*) FROM artists x WHERE (image IS NULL OR image='') AND coalesce(` + ownPicture("artist") + `,'')!='none'`).Scan(&artists)
 	return
+}
+
+// AnyArtist reports whether there is anything in the library.
+func (s *Store) AnyArtist() (any bool) {
+	s.DB.QueryRow(`SELECT EXISTS (SELECT 1 FROM artists)`).Scan(&any)
+	return any
 }
 
 // SuspectAlbums lists albums with a picture whose title equals one of their own track titles: that is how

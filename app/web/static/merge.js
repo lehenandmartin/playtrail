@@ -42,7 +42,7 @@ export async function askMerge(kind, a, b) {
   return confirmModal(tr({ artist: 'Merge these artists?', album: 'Merge these albums?', track: 'Merge these tracks?' }[kind]), { okLabel: tr('Merge'), body, wire, read, wide: true });
 }
 
-const undoMerge = async (id) => { const back = await api(`merges/${id}/undo`, { method: 'POST' }); movedPages.delete(`/${back.kind}/${back.id}`); return back; };
+export const undoMerge = async (id) => { const back = await api(`merges/${id}/undo`, { method: 'POST' }); movedPages.delete(`/${back.kind}/${back.id}`); return back; };
 
 /** Merges two items after asking. go opens a page; its second argument is the page that is gone. */
 export async function mergeInto(kind, a, b, go) {

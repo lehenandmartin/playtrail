@@ -121,7 +121,7 @@ func TestPictureUndo(t *testing.T) {
 	if code, _, _ := e.post("album", e.album, `{"undo":`+undoFirst+`}`); code != 200 || e.st.Image("album", e.album) != "" || e.st.PictureDecision("album", e.album) != "" || !strings.Contains(e.list(""), "Often") {
 		t.Fatal("back to no picture")
 	}
-	if code, _, _ := e.post("artist", e.artist, `{"undo":{"image":"`+first+`"}}`); code != 409 {
+	if code, _, _ := e.post("artist", e.artist, `{"undo":{"image":"`+first+`","now":""}}`); code != 409 {
 		t.Fatalf("a picture of another item: %d", code)
 	}
 }
@@ -210,5 +210,68 @@ func TestDecisionGoesWithTheItem(t *testing.T) {
 	}
 	if d := e.st.PictureDecision("album", e.album); d != "" {
 		t.Fatalf("left behind: %q", d)
+	}
+}
+
+// An Undo that is still on the screen must not take away what came after it.
+func TestStalePictureUndo(t *testing.T) {
+	e := newPictureEnv(t)
+	first, _ := e.upload(e.album)
+	second, undo := e.upload(e.album) // back to first
+	third, undoThird := e.upload(e.album)
+	if code, _, _ := e.post("album", e.album, `{"undo":`+undo+`}`); code != 409 || e.st.Image("album", e.album) != third || !e.onDisk(third) {
+		t.Fatalf("a newer picture went away: %d", code)
+	}
+	if code, _, _ := e.post("album", e.album, `{"undo":`+undoThird+`}`); code != 200 || e.st.Image("album", e.album) != second {
+		t.Fatalf("the last one can be undone: %d", code)
+	}
+	if code, _, _ := e.post("album", e.album, `{"undo":`+undo+`}`); code != 200 || e.st.Image("album", e.album) != first {
+		t.Fatalf("and then the one before: %d", code)
+	}
+	_, _, keep := e.post("artist", e.artist, `{"keep":true}`)
+	if err := e.st.SetImage("artist", e.artist, third); err != nil { // restored from a backup, say
+		t.Fatal(err)
+	}
+	if code, _, _ := e.post("artist", e.artist, `{"undo":`+keep+`}`); code != 409 || e.st.Image("artist", e.artist) != third {
+		t.Fatalf("took away a picture: %d", code)
+	}
+}
+
+// Two items with the same picture that both get another one: both can go back, and the file stays until then.
+func TestUndoOfASharedPicture(t *testing.T) {
+	e := newPictureEnv(t)
+	var other int64
+	e.st.DB.QueryRow(`SELECT id FROM albums WHERE id!=?`, e.album).Scan(&other)
+	shared, _ := e.upload(e.album)
+	if err := e.st.SetImage("album", other, shared); err != nil {
+		t.Fatal(err)
+	}
+	_, undoA := e.upload(e.album)
+	_, undoB := e.upload(other)
+	e.st.DeleteUnreferencedImage(e.srv.Art.Dir, shared) // what a merge or a found cover does
+	if !e.onDisk(shared) {
+		t.Fatal("the picture is gone while it can still be put back")
+	}
+	for id, undo := range map[int64]string{e.album: undoA, other: undoB} {
+		if code, _, _ := e.post("album", id, `{"undo":`+undo+`}`); code != 200 || e.st.Image("album", id) != shared {
+			t.Fatalf("album %d: %d", id, code)
+		}
+	}
+}
+
+func TestPictureForSomethingThatIsGone(t *testing.T) {
+	e := newPictureEnv(t)
+	if rr := upload(e.tenv, "/api/v1/image/album/999", tinyPNG(t)); rr.Code != 400 {
+		t.Fatalf("%d %s", rr.Code, rr.Body)
+	}
+	var files []string
+	filepath.WalkDir(e.srv.Art.Dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			files = append(files, p)
+		}
+		return nil
+	})
+	if len(files) > 0 {
+		t.Fatal("left behind:", files)
 	}
 }

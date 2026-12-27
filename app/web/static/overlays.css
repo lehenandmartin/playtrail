@@ -203,12 +203,12 @@ html:has(body.pal-open),html:has(.sheet:not([hidden])){overflow:hidden}
 .pic-tip{margin:-8px 0 0;font-size:13px;color:var(--text-2)}
 .pic-f{display:flex;justify-content:flex-end;gap:10px;padding:14px 20px;border-top:.5px solid var(--line)} .pic-f [data-skip] .i{margin-right:-4px}
 @media (min-width:761px) and (max-height:860px){.pic-s{gap:14px;padding:16px 20px} .pic-h :is(.sl,.av){width:58px}} /* two rows of suggestions and the line below them fit on a laptop */
-.e-opt .sug{margin-top:4px} .e-opt .pic-tip{margin:0}
+.e-opt .sug{margin-top:4px} .sheet-b>.pic-tip{margin:0}
 @media (max-width:760px){
   .sheet.pics{padding:max(12px,env(safe-area-inset-top)) 10px max(10px,env(safe-area-inset-bottom))}
   .pics .sheet-card{height:calc(100dvh - max(12px,env(safe-area-inset-top)) - max(10px,env(safe-area-inset-bottom)));max-height:none;padding-top:14px}
   .pics .sheet-h{padding:0 14px;flex-wrap:wrap} .pics .sheet-h .seg{order:1;flex:1 1 100%} [data-view=item]>.sheet-h .seg{display:none}
-  .pic-d .sug{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 12px} .pic-tip,.e-opt .pic-tip{display:none}
+  .pic-d .sug{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 12px} .pic-tip,.sheet-b>.pic-tip{display:none}
   .pic-c{grid-template-columns:minmax(0,1fr)} .pic-l{border-right:0}
   [data-view=list]>.pic-c>.pic-d,[data-view=item]>.pic-c>.pic-l{display:none}
   .pics .pic-back{display:grid;margin:0 -6px 0 -8px} .pic-h{gap:12px} .pic-h :is(.sl,.av){width:60px} .pic-h h3{font-size:18px}

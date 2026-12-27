@@ -61,6 +61,9 @@ func (s *Server) routesAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/merge/{kind}/{id}/suggestions", s.requireLogin(s.suggestMerges, false))
 	mux.HandleFunc("GET /api/v1/merges", s.requireLogin(s.listMerges, false))
 	w("POST /api/v1/merges/{id}/undo", s.undoMerge)
+	mux.HandleFunc("GET /api/v1/splits", s.requireLogin(s.listSplits, false))
+	w("POST /api/v1/splits", s.splitChosen)
+	w("POST /api/v1/splits/{id}/keep", s.keepWhole)
 	w("DELETE /api/v1/listens/{track}/{ts}", s.deleteListen)
 	w("POST /api/v1/password", s.changeOwnPassword)
 	mux.HandleFunc("GET /api/v1/sessions", s.requireLogin(s.listSessions, false))
@@ -176,7 +179,16 @@ func (s *Server) runImport(w http.ResponseWriter, r *http.Request) {
 		total.Read, total.Added, total.Skipped, total.Invalid = total.Read+sum.Read, total.Added+sum.Added, total.Skipped+sum.Skipped, total.Invalid+sum.Invalid
 		if err != nil {
 			s.Changed()
-			jsonErr(w, 422, fmt.Sprintf("%s: %v (%d added up to that point)", part.FileName(), err, total.Added))
+			s.Log.Warn("import stopped", "source", imp.ID(), "added", total.Added, "err", err)
+			say, wrong, tooBig := "Importing stopped halfway. Try again: what is already in is skipped", new(importers.FormatError), new(http.MaxBytesError)
+			if errors.As(err, &wrong) {
+				say = wrong.Say
+			} else if errors.As(err, &tooBig) {
+				say = "These files are too large to import in one go. Choose fewer at a time"
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(422)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": say, "code": 422, "file": part.FileName(), "added": total.Added})
 			return
 		}
 	}
@@ -239,6 +251,7 @@ var tableCols = map[string]string{
 	"merges":        "id,grp,at,kind,from_id,into_id,from_name,into_name,sub,plays,from_image,into_image,data",
 	"merge_items":   "merge_id,kind,item_id,kept",
 	"heard_as":      "track_id,ts,sent",
+	"heard_too":     "track_id,ts,name,at,near,client,sent",
 	"later_credits": "kind,item_id,artist_id",
 	"not_dupes":     "kind,a,b",
 }
@@ -246,7 +259,7 @@ var tableCols = map[string]string{
 var restoreTables = []string{"artists", "albums", "tracks", "track_artists", "album_artists", "aliases", "listens", "settings", "links"}
 
 // optionalTables may be missing in older back-ups; they are emptied and refilled only when present.
-var optionalTables = []string{"artist_splits", "album_years", "merges", "merge_items", "heard_as", "later_credits", "not_dupes"}
+var optionalTables = []string{"artist_splits", "album_years", "merges", "merge_items", "heard_as", "heard_too", "later_credits", "not_dupes"}
 
 // resetTables hold state that points at the old data and must not survive a restore.
 var resetTables = []string{"playing", "image_tries", "relay_queue", "unplayed"}
@@ -298,6 +311,7 @@ func (s *Server) exportAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer os.RemoveAll(tmp)
+	defer s.St.HoldImages(filepath.Join(s.Cfg.DataDir, "images"))() // what the copy below refers to must still be there when it is its turn
 	snap := filepath.Join(tmp, "playtrail.db")
 	if _, err := s.St.DB.Exec(`VACUUM INTO ?`, snap); err != nil {
 		s.Log.Error("export vacuum", "err", err)
@@ -310,7 +324,8 @@ func (s *Server) exportAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// a file that cannot be restored is worse than none: look before anything is sent
-	if err := s.pictureFiles(func(string, os.DirEntry) error { return nil }); err != nil {
+	var pictures []string
+	if err := s.pictureFiles(func(p string, _ os.DirEntry) error { pictures = append(pictures, p); return nil }); err != nil {
 		if errors.Is(err, errTooLarge) {
 			jsonErr(w, 422, "This library has too many pictures for one backup file. Copy the data folder instead")
 			return
@@ -337,15 +352,18 @@ func (s *Server) exportAll(w http.ResponseWriter, r *http.Request) {
 		}
 		dst = sealed
 	}
+	// the answer has begun: only cutting it off tells the browser that this file is no good
+	broken := func(what string, err error) {
+		s.Log.Error("export "+what, "err", err)
+		panic(http.ErrAbortHandler)
+	}
 	zw := zip.NewWriter(dst)
 	mf, err := zw.Create("manifest.json")
 	if err != nil {
-		s.Log.Error("export manifest", "err", err)
-		return
+		broken("manifest", err)
 	}
 	if err := json.NewEncoder(mf).Encode(map[string]any{"app": "playtrail", "version": backupVersion, "created": time.Now().UTC().Format(time.RFC3339)}); err != nil {
-		s.Log.Error("export manifest encode", "err", err)
-		return
+		broken("manifest", err)
 	}
 	addFile := func(name, path string, method uint16) error {
 		in, err := os.Open(path)
@@ -362,26 +380,23 @@ func (s *Server) exportAll(w http.ResponseWriter, r *http.Request) {
 		return err
 	}
 	if err := addFile("playtrail.db", snap, zip.Deflate); err != nil {
-		s.Log.Error("export db", "err", err)
-		return
+		broken("db", err)
 	}
-	if err := s.pictureFiles(func(p string, _ os.DirEntry) error {
+	for _, p := range pictures {
 		rel, err := filepath.Rel(s.Cfg.DataDir, p)
-		if err != nil {
-			return err
+		if err == nil {
+			err = addFile(filepath.ToSlash(rel), p, zip.Store)
 		}
-		return addFile(filepath.ToSlash(rel), p, zip.Store)
-	}); err != nil {
-		s.Log.Error("export images", "err", err)
-		return
+		if err != nil && !os.IsNotExist(err) { // one that nothing used: those can go at any time
+			broken("images", err)
+		}
 	}
 	if err := zw.Close(); err != nil {
-		s.Log.Error("export close", "err", err)
-		return
+		broken("close", err)
 	}
 	if sealed != nil {
 		if err := sealed.Close(); err != nil {
-			s.Log.Error("export close", "err", err)
+			broken("close", err)
 		}
 	}
 }
@@ -519,11 +534,6 @@ func (s *Server) applyBackup(ctx context.Context, zpath, tmp string) (int, error
 			}
 		}
 	}
-	// safety copy of the current state, kept in the data folder
-	saved, err := s.safetyCopy("restore")
-	if err != nil {
-		return 0, fmt.Errorf("creating the safety copy failed: %w", err)
-	}
 	conn, err := s.St.DB.Conn(ctx)
 	if err != nil {
 		return 0, err
@@ -543,28 +553,53 @@ func (s *Server) applyBackup(ctx context.Context, zpath, tmp string) (int, error
 	if conn.QueryRowContext(ctx, `SELECT count(*) FROM r.sqlite_master WHERE type='view' OR sql LIKE 'CREATE VIRTUAL%'`).Scan(&views) != nil || views > 0 {
 		return 0, errBackup
 	}
-	n, err := replaceAll(ctx, conn)
+	// safety copy of the current state, kept in the data folder. Older ones only go once this backup turned out to be good
+	saved, err := s.saveCopy("restore")
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("creating the safety copy failed: %w", err)
 	}
 	imagesDir := filepath.Join(s.Cfg.DataDir, "images")
 	prevImages := filepath.Join(s.Cfg.DataDir, "images.prev-"+randToken(4))
-	hadImages := os.Rename(imagesDir, prevImages) == nil
-	if err := os.Rename(staging, imagesDir); err != nil {
-		if hadImages {
-			_ = os.Rename(prevImages, imagesDir)
+	hadImages, swapped := false, false
+	// the folders change places while the database can still go back, so both are the new ones or both the old ones
+	n, err := replaceAll(ctx, conn, func() error {
+		if err := rename(imagesDir, prevImages); err == nil {
+			hadImages = true
+		} else if !os.IsNotExist(err) {
+			return err
 		}
-		return n, err
+		err := rename(staging, imagesDir)
+		swapped = err == nil
+		return err
+	})
+	if err != nil {
+		var back error
+		if swapped {
+			back = os.Rename(imagesDir, staging)
+		}
+		if hadImages {
+			back = errors.Join(back, os.Rename(prevImages, imagesDir))
+		}
+		if back != nil {
+			s.Log.Error("putting the pictures back failed", "err", back, "folder", prevImages)
+		}
+		_ = os.Remove(saved) // nothing changed
+		return 0, err
 	}
 	if hadImages { // the safety copy needs its pictures too; it goes away together with them
 		if err := os.Rename(prevImages, saved+picturesOf); err != nil {
 			s.Log.Error("keeping the pictures of the safety copy failed", "err", err, "folder", prevImages)
 		}
 	}
+	s.tidyCopies(time.Now())
 	return n, nil
 }
 
-func replaceAll(ctx context.Context, conn *sql.Conn) (int, error) {
+// rename is os.Rename; a test lets it fail.
+var rename = os.Rename
+
+// replaceAll puts the data of the attached backup in place of what is here. last runs right before it becomes final.
+func replaceAll(ctx context.Context, conn *sql.Conn, last func() error) (int, error) {
 	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys=OFF`); err != nil {
 		return 0, err
 	}
@@ -639,7 +674,12 @@ func replaceAll(ctx context.Context, conn *sql.Conn) (int, error) {
 		return 0, fmt.Errorf("%w (database is damaged)", errBackup)
 	}
 	var n int
-	tx.QueryRowContext(ctx, `SELECT count(*) FROM main.listens`).Scan(&n)
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM main.listens`).Scan(&n); err != nil {
+		return 0, err
+	}
+	if err := last(); err != nil {
+		return 0, err
+	}
 	return n, tx.Commit()
 }
 

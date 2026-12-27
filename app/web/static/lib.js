@@ -43,7 +43,7 @@ async function ask(path, opts) {
     let msg = tr(data.error || 'Something went wrong');
     const off = data.now && (res.status === 401 || res.status === 403) ? Math.abs(Date.now() / 1000 - data.now) : 0; // login codes depend on the time
     if (off > 25) msg += '. ' + tr('The clock of your server is about {n} min off from this device. Set it right, or use a recovery code', { n: Math.max(1, Math.round(off / 60)) });
-    throw Object.assign(new Error(msg), { need: data.need }); // need: what the server still wants, such as a login code
+    throw Object.assign(new Error(msg), { need: data.need, file: data.file, added: data.added }); // need: what the server still wants, such as a login code; file, added: of an import that stopped
   }
   return data;
 }

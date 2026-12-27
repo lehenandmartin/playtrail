@@ -259,10 +259,21 @@ func (s *Store) addListen(l Listen, window int64) (added bool, trackID int64, er
 		return false, 0, err
 	}
 	defer tx.Rollback()
-	// check first: a duplicate must not leave a new (empty) album or track behind
-	if window > 0 {
-		if dup, err := nearDuplicate(tx, l, window); err != nil || dup {
+	if added, trackID, err = storeListen(tx, l, window, window > 0); err != nil {
+		return false, 0, err
+	}
+	return added, trackID, tx.Commit()
+}
+
+// storeListen adds one listen. near: one of the same track within window seconds counts as this one.
+func storeListen(tx *sql.Tx, l Listen, window int64, near bool) (added bool, trackID int64, err error) {
+	if near { // first: a duplicate must not leave a new (empty) album or track behind
+		track, ts, err := nearDuplicate(tx, l, window)
+		if err != nil {
 			return false, 0, err
+		}
+		if track > 0 {
+			return false, 0, keepSecond(tx, track, ts, l, true)
 		}
 	}
 	if trackID, err = resolve(tx, l); err != nil {
@@ -272,13 +283,10 @@ func (s *Store) addListen(l Listen, window int64) (added bool, trackID int64, er
 	if err != nil {
 		return false, 0, err
 	}
-	n, _ := res.RowsAffected()
-	if n > 0 {
-		if err := keepHeard(tx, trackID, l); err != nil {
-			return false, 0, err
-		}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return false, trackID, keepSecond(tx, trackID, l.TS, l, false)
 	}
-	return n > 0, trackID, tx.Commit()
+	return true, trackID, keepHeard(tx, trackID, l)
 }
 
 func nullDur(d int) any {
@@ -302,29 +310,12 @@ func (s *Store) AddListensBatch(listens []Listen, window int64) (added, invalid 
 			invalid++
 			continue
 		}
-		if window > 0 {
-			dup, err := nearDuplicate(tx, l, window)
-			if err != nil {
-				return 0, 0, err
-			}
-			if dup {
-				continue
-			}
-		}
-		trackID, err := resolve(tx, l)
+		ok, _, err := storeListen(tx, l, window, window > 0)
 		if err != nil {
 			return 0, 0, err
 		}
-		res, err := tx.Exec(`INSERT OR IGNORE INTO listens(track_id,ts,client,duration) VALUES(?,?,?,?)`, trackID, l.TS, l.Client, nullDur(l.Duration))
-		if err != nil {
-			return 0, 0, err
-		}
-		n, _ := res.RowsAffected()
-		if n > 0 {
+		if ok {
 			added++
-			if err := keepHeard(tx, trackID, l); err != nil {
-				return 0, 0, err
-			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -380,46 +371,50 @@ func cleanArtists(names, mbids []string) ([]string, []string) {
 	return outN, outM
 }
 
-// nearDuplicate reports whether the same folded title by an existing/lead artist was already
-// listened to within `window` seconds, regardless of album spelling differences. Names from before a merge or
-// another name count as well.
-func nearDuplicate(tx *sql.Tx, l Listen, window int64) (bool, error) {
-	rows, err := tx.Query(`SELECT t.title, a.name, a.id, EXISTS (SELECT 1 FROM aliases WHERE kind='track' AND key=?3 AND item_id=t.id) FROM listens x JOIN tracks t ON t.id=x.track_id
-		JOIN track_artists ta ON ta.track_id=t.id JOIN artists a ON a.id=ta.artist_id WHERE x.ts BETWEEN ?1 AND ?2`, l.TS-window, l.TS+window, Key(l.Track))
+// nearDuplicate finds the listen closest in time of the same folded title by an existing/lead artist, within `window`
+// seconds and regardless of album spelling differences. Names from before a merge or another name count as well.
+// track is 0 when there is none.
+func nearDuplicate(tx *sql.Tx, l Listen, window int64) (track, ts int64, err error) {
+	rows, err := tx.Query(`SELECT x.track_id, x.ts, t.title, a.name, a.id, EXISTS (SELECT 1 FROM aliases WHERE kind='track' AND key=?3 AND item_id=t.id) FROM listens x JOIN tracks t ON t.id=x.track_id
+		JOIN track_artists ta ON ta.track_id=t.id JOIN artists a ON a.id=ta.artist_id WHERE x.ts BETWEEN ?1 AND ?2
+		ORDER BY abs(x.ts-?4), x.ts, x.track_id`, l.TS-window, l.TS+window, Key(l.Track), l.TS)
 	if err != nil {
-		return false, err
+		return 0, 0, err
 	}
 	defer rows.Close()
 	wantTitle := textnorm.Fold(l.Track)
-	by := []int64{} // the artists of the ones with this title
+	type found struct{ track, ts, artist int64 }
+	var by []found // the ones with this title
 	for rows.Next() {
 		var title, name string
-		var id int64
+		var f found
 		var known bool
-		if err := rows.Scan(&title, &name, &id, &known); err != nil {
-			return false, err
+		if err := rows.Scan(&f.track, &f.ts, &title, &name, &f.artist, &known); err != nil {
+			return 0, 0, err
 		}
 		if !known && textnorm.Fold(title) != wantTitle {
 			continue
 		}
-		by = append(by, id)
+		by = append(by, f)
 		gotFull := textnorm.Fold(name)
 		gotLead := textnorm.Fold(textnorm.LeadArtist(name))
 		for _, a := range l.Artists {
 			if gotFull == textnorm.Fold(a) || (gotLead != "" && gotLead == textnorm.Fold(textnorm.LeadArtist(a))) {
-				return true, nil
+				return f.track, f.ts, nil
 			}
 		}
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil || len(by) == 0 {
-		return false, err
+		return 0, 0, err
 	}
 	for _, a := range l.Artists {
-		if id, ok := findAlias(tx, "artist", a); ok && slices.Contains(by, id) {
-			return true, nil
+		if id, ok := findAlias(tx, "artist", a); ok {
+			if i := slices.IndexFunc(by, func(f found) bool { return f.artist == id }); i >= 0 {
+				return by[i].track, by[i].ts, nil
+			}
 		}
 	}
-	return false, nil
+	return 0, 0, nil
 }
 
 // PlayKey is the key PlaysBetween counts by: the title and the lead artist, without case or accents.

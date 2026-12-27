@@ -129,7 +129,7 @@ func (koito) Parse(r io.Reader, emit func(store.Listen) error) error {
 		_, _ = dec.Token()
 	}
 	if !found {
-		return errFormat("no listens in this file; choose koito_export.json")
+		return errChoose("There are no listens in this file. Choose koito_export.json")
 	}
 	return nil
 }

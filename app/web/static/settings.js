@@ -3,6 +3,7 @@ import { MODES, appMode, setAppMode, LOGOS, logoMode, setLogoMode, logo, KNOWN, 
 import { SCHEMES, PALETTES, STYLES, style, setStyle, scheme, palette, setScheme, setPalette, banner, setBanner, homeMoves, setHomeMoves, trackTimes, setTrackTimes, clearGlass, setClearGlass, blur, setBlur, FONTS, font, setFont } from './theme.js';
 import { AMBIENTS, ambient, setAmbientPref } from './ambient.js';
 import { dupesCard, wireDupes } from './dupes.js';
+import { splitsCard, wireSplits } from './splits.js';
 import { openPictures } from './pictures.js';
 import { mergeList } from './merge.js';
 import { usersCard, wireUsers } from './users.js';
@@ -38,11 +39,11 @@ async function act(btn, fn, done) {
 
 const bad = (what, msg) => html`<div class="warn" role="alert"><div><b>${tr('{what} failed to load.', { what: tr(what) })}</b><div>${msg}</div></div><button class="btn ghost" type="button" data-reload>${tr('Try again')}</button></div>`;
 
-const CARD_IC = { 'tokens-card': 'key', 'nd-card': 'navidrome', 'img-card': 'image', 'imp-card': 'inbox', 'dup-card': 'copy', 'merged-card': 'clock', 'bk-card': 'box', 'view-card': 'palette', 'lang-card': 'globe', 'upd-card': 'refresh', 'apps-card': 'music', 'users-card': 'users', 'acc-card': 'user', 'priv-card': 'shield', 'look-card': 'search', 'conn-card': 'plug', 'tfa-card': 'lock', 'sso-card': 'link', 'dev-card': 'devices', 'exp-card': 'table', 'res-card': 'upload', 'pw-card': 'key', 'idp-card': 'link' };
+const CARD_IC = { 'tokens-card': 'key', 'nd-card': 'navidrome', 'img-card': 'image', 'imp-card': 'inbox', 'dup-card': 'copy', 'split-card': 'split', 'merged-card': 'clock', 'bk-card': 'box', 'view-card': 'palette', 'lang-card': 'globe', 'upd-card': 'refresh', 'apps-card': 'music', 'users-card': 'users', 'acc-card': 'user', 'priv-card': 'shield', 'look-card': 'search', 'conn-card': 'plug', 'tfa-card': 'lock', 'sso-card': 'link', 'dev-card': 'devices', 'exp-card': 'table', 'res-card': 'upload', 'pw-card': 'key', 'idp-card': 'link' };
 /** The menu: per group its parts as [section, title, icon, the cards it shows]. The Android app adds "This phone" to the group 'connect'. */
 const GROUPS = [
   ['you', 'You', [['account', 'Account', 'user', ['acc-card', 'pw-card', 'tfa-card', 'sso-card', 'dev-card']], ['privacy', 'Privacy', 'shield', ['priv-card', 'look-card', 'conn-card', 'idp-card']], ['display', 'Display', 'palette', ['view-card']], ['language', 'Language and format', 'globe', ['lang-card']]]],
-  ['connect', 'Music', [['connections', 'Connections', 'plug', ['tokens-card', 'nd-card', 'lb-card', 'fm-card']], ['library', 'Library', 'disc', ['dup-card', 'merged-card', 'img-card', 'apps-card']], ['import', 'Import and backup', 'inbox', ['imp-card', 'exp-card', 'bk-card', 'res-card']]]],
+  ['connect', 'Music', [['connections', 'Connections', 'plug', ['tokens-card', 'nd-card', 'lb-card', 'fm-card']], ['library', 'Library', 'disc', ['dup-card', 'split-card', 'merged-card', 'img-card', 'apps-card']], ['import', 'Import and backup', 'inbox', ['imp-card', 'exp-card', 'bk-card', 'res-card']]]],
   ['server', 'Server', [['users', 'Users', 'users', ['users-card']], ['updates', 'Updates', 'refresh', ['upd-card']]]]];
 const SEC_OF = Object.fromEntries(GROUPS.flatMap(([, , xs]) => xs.flatMap(([sec, , , cards]) => cards.map((c) => [c, sec]))));
 const BETA = ['priv-card', 'tfa-card', 'sso-card', 'dev-card', 'lb-card', 'fm-card', 'exp-card']; // these cards say Beta behind their name
@@ -158,6 +159,7 @@ export async function settingsPage() {
       <div id="newtokenout" aria-live="polite"></div>` : bad('API keys', tokens.failed), Array.isArray(tokens) ? plural(tokens.length, 'key', 'keys') : 'Not working', { note: tr('Let an app send what you listen to'), alarm: !Array.isArray(tokens) })}`)}
     ${stack('library', html`${winHead('library')}
       ${card('dup-card', 'Duplicates', '', dupesCard)}
+      ${card('split-card', 'Split artists', '', splitsCard)}
       ${card('merged-card', 'Merged earlier', 'Every merge from version 0.6 on can be undone, also much later.', html`<div id="merged"></div>`)}
       ${card('img-card', 'Pictures', '', img.failed ? bad('Pictures', img.failed) : html`<p id="imgstate" aria-live="polite">${imgText(img)}</p>
       <div class="inline"><button class="btn" id="imgpick" type="button">${ic('image')}<span>${pickText(img)}</span></button><button class="btn ghost" id="imgretry" type="button">${ic('refresh')}${tr('Search again')}</button><button class="btn ghost" id="imgcheck" type="button">${ic('search')}${tr('Check covers')}</button></div>
@@ -168,7 +170,7 @@ export async function settingsPage() {
         ${filePick('multiple', 'Choose files')}<button class="btn" type="submit">${ic('inbox')}${tr('Import')}</button></div>
         <p id="hint" class="note">${tr(imp[0].hint)}</p><p class="note droptip">${tr('You can also drop the files here.')}</p><div id="impout" class="muted" aria-live="polite"></div></form>` : bad('Import sources', importers.failed || tr('No sources found.')))}
       ${card('exp-card', 'Export', 'All your listens in an open format, for a spreadsheet, another app or simply to keep.', html`<form id="exp"><div class="inline">${picker('name="format"', tr('Format'), [['csv', tr('Table (CSV)')], ['json', 'ListenBrainz (JSON)']])}<button class="btn ghost" type="submit">${ic('download')}${tr('Download')}</button></div></form>`)}
-      ${card('bk-card', 'Backup', 'One file with your listens, settings and pictures. Navidrome and API keys are left out.', html`
+      ${card('bk-card', 'Backup', 'One file with your listens, settings and pictures. Navidrome, API keys and the look of this browser, such as the theme, are left out.', html`
       <form id="backup">${srow('Protect with a password', html`<button type="button" role="switch" class="tgl" id="bklock" aria-checked="false" aria-controls="bkpw" aria-label="${tr('Protect with a password')}"><i></i></button>`, 'Nobody can open the file without it, on your computer or in the cloud.', true)}
         <div id="bkpw" hidden><div class="sfields"><input class="field" type="password" name="password" placeholder="${tr('Password for this backup')}" aria-label="${tr('Password for this backup')}" autocomplete="new-password"><input class="field" type="password" name="again" placeholder="${tr('The same password again')}" aria-label="${tr('The same password again')}" autocomplete="new-password"></div>
           <p class="note">${tr('Keep it somewhere safe: without this password nobody can restore the backup, not even you.')}</p></div>
@@ -193,6 +195,7 @@ export async function settingsPage() {
     const merged = () => mergeList(document.querySelector('#merged'), { done: () => doubles?.() }).catch((e) => { if (!(e instanceof AuthError)) document.querySelector('#merged').textContent = why(e); });
     if (document.querySelector('#merged')) merged();
     doubles = wireDupes(why, merged);
+    wireSplits(why);
     wirePickers(root);
     wireUsers(act, refresh);
     wireAccount(act, refresh, me.username);
@@ -295,7 +298,7 @@ export async function settingsPage() {
       lock(true); out.textContent = tr('Importing… keep this page open, this can take a while.');
       api('import/' + source, { method: 'POST', body })
         .then((r) => { out.textContent = tr('Done: {a} added, {b} already there, {c} skipped (incomplete).', { a: fmtNum(r.added), b: fmtNum(r.skipped), c: fmtNum(r.invalid) }); f.file.value = ''; f.file.dispatchEvent(new Event('change')); })
-        .catch((err) => { if (!(err instanceof AuthError)) out.textContent = why(err); })
+        .catch((err) => { if (!(err instanceof AuthError)) out.innerHTML = html`<p class="err" role="alert">${err.file ? err.file + ': ' : ''}${why(err)}.${err.added ? ' ' + tr('Added before that: {n}.', { n: plural(err.added, 'listen', 'listens') }) : ''}</p>`.__raw; })
         .finally(() => lock(false));
     });
     $('#exp')?.addEventListener('submit', (e) => {
@@ -337,7 +340,7 @@ export async function settingsPage() {
         out.textContent = tr('Restored: {n}.', { n: plural(r.listens, 'listen', 'listens') }); f.file.value = ''; f.file.dispatchEvent(new Event('change'));
         setTimeout(refresh, 1200);
       } catch (err) {
-        if (!(err instanceof AuthError)) out.textContent = why(err);
+        if (!(err instanceof AuthError)) out.innerHTML = html`<p class="err" role="alert">${why(err)}</p>`.__raw;
         if (err.need === 'password') { lock(false); askPw(true); f.password.select(); return; }
       }
       lock(false);
@@ -709,5 +712,5 @@ function releaseNotes(md) {
 const pickText = (i) => (i.albums + i.artists ? tr('View {n} missing', { n: fmtNum(i.albums + i.artists) }) : tr('Replace pictures'));
 const showImages = (i) => { const p = $('#imgstate'); if (p) { p.textContent = imgText(i); $('#imgpick span').textContent = pickText(i); } };
 const imgText = (i) => i.albums + i.artists === 0
-  ? tr('All albums and artists have a picture.')
+  ? tr(i.any === false ? 'There are no albums or artists in your library yet.' : 'All albums and artists have a picture.')
   : tr('Without a picture: {a} and {b}.', { a: plural(i.albums, 'album', 'albums'), b: plural(i.artists, 'artist', 'artists') });

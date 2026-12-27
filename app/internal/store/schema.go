@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"sync"
 
 	_ "modernc.org/sqlite"
 )
@@ -73,6 +74,10 @@ CREATE INDEX IF NOT EXISTS i_merge_items ON merge_items(kind, item_id);
 CREATE TABLE IF NOT EXISTS heard_as (
   track_id INTEGER NOT NULL, ts INTEGER NOT NULL, sent TEXT NOT NULL, PRIMARY KEY (track_id, ts),
   FOREIGN KEY (track_id, ts) REFERENCES listens(track_id, ts) ON DELETE CASCADE ON UPDATE CASCADE) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS heard_too (
+  track_id INTEGER NOT NULL, ts INTEGER NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL, near INTEGER NOT NULL, client TEXT NOT NULL, sent TEXT NOT NULL,
+  PRIMARY KEY (track_id, ts, name),
+  FOREIGN KEY (track_id, ts) REFERENCES listens(track_id, ts) ON DELETE CASCADE ON UPDATE CASCADE) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS later_credits (kind TEXT NOT NULL, item_id INTEGER NOT NULL, artist_id INTEGER NOT NULL, PRIMARY KEY (kind, item_id, artist_id)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS not_dupes (kind TEXT NOT NULL, a INTEGER NOT NULL, b INTEGER NOT NULL, PRIMARY KEY (kind, a, b)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS album_years (album_id INTEGER PRIMARY KEY REFERENCES albums(id) ON DELETE CASCADE, year INTEGER NOT NULL);
@@ -99,11 +104,18 @@ END;
 `
 
 // Store wraps the database handle.
-type Store struct{ DB *sql.DB }
+type Store struct {
+	DB     *sql.DB
+	holdMu sync.Mutex
+	holds  int      // backups being written, see HoldImages
+	held   []string // pictures to look at after that
+}
 
-// Open opens (and migrates) the database at path. WAL + a single writer keep it simple and fast.
+// Open opens (and migrates) the database at path. WAL + a single writer keep it simple and fast. A transaction takes
+// the write lock when it begins and waits for it: one that reads first and writes later would fail at once when
+// another wrote in between. Begin a transaction that only reads with ReadOnly, so it does not wait.
 func Open(path string) (*Store, error) {
-	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-32000)&_pragma=temp_store(MEMORY)", path)
+	dsn := fmt.Sprintf("file:%s?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_pragma=cache_size(-32000)&_pragma=temp_store(MEMORY)", path)
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err

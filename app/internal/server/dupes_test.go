@@ -36,8 +36,11 @@ func TestDuplicatesListAndMerge(t *testing.T) {
 		t.Fatalf("without the app header a merge must be refused, got %d", rr.Code)
 	}
 	rr := e.do("POST", "/api/v1/duplicates/merge", strings.NewReader(body), map[string]string{"X-Playtrail": "1"})
-	var out struct{ Merged, Skipped int }
-	if rr.Code != 200 || json.Unmarshal(rr.Body.Bytes(), &out) != nil || out.Merged != 1 || out.Skipped != 1 {
+	var out struct {
+		Merged, Skipped int
+		Merges          []int64 // what Undo in the message takes back
+	}
+	if rr.Code != 200 || json.Unmarshal(rr.Body.Bytes(), &out) != nil || out.Merged != 1 || out.Skipped != 1 || len(out.Merges) != 1 {
 		t.Fatalf("merge: %d %s (want 1 merged, the unknown group skipped)", rr.Code, rr.Body)
 	}
 	if d := get(); len(d.Tracks) != 0 {

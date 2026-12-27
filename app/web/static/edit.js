@@ -26,10 +26,11 @@ export function editPanel(kind, item) {
         <button class="ibtn" id="e-close" type="button" aria-label="${tr('Close')}">${ic('close')}</button></div>
       ${seg(tabs, 'img', { attr: 'data-etab', label: tr('Edit options') })}
       <div class="sheet-b" data-pane="img" role="tabpanel">
+        <p class="pic-tip">${tr('You can also paste a picture or drop it here.')}</p>
         ${opt('image', 'Suggestions', suggestBox)}
         ${opt('refresh', 'Find automatically', html`<p>${tr('Playtrail looks for a picture online again.')}</p><button class="btn ghost" id="e-search" type="button">${ic('search')}${tr('Search again')}</button>`)}
         ${opt('link', 'From a link', html`<p id="e-urloff" hidden>${tr('This is switched off in Settings → Privacy')}</p><form class="inline" id="e-url"><input class="field" name="url" type="url" placeholder="https://…" aria-label="${tr('Link to a picture')}" required><button class="btn" type="submit">${tr('Use')}</button></form>`)}
-        ${opt('upload', 'From your computer', html`<form class="inline" id="e-file"><label class="btn ghost filebtn">${ic('clip')}<input class="vh" name="file" type="file" accept="image/png,image/jpeg,image/gif" required><span data-fname>${tr('Choose a picture')}</span></label><button class="btn" type="submit">${tr('Upload')}</button></form><p class="pic-tip">${tr('You can also paste a picture or drop it here.')}</p>`)}
+        ${opt('upload', 'From your computer', html`<form class="inline" id="e-file"><label class="btn ghost filebtn">${ic('clip')}<input class="vh" name="file" type="file" accept="image/png,image/jpeg,image/gif" required><span data-fname>${tr('Choose a picture')}</span></label><button class="btn" type="submit">${tr('Upload')}</button></form>`)}
       </div>
       <div class="sheet-b" data-pane="name" role="tabpanel" hidden>
         <p>${tr(artist ? 'Give this artist another name.' : 'Give this album or its tracks another name.')} ${tr('New scrobbles with the old spelling still end up here.')}</p>

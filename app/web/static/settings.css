@@ -79,7 +79,7 @@ h2.grp{font-family:var(--display);font-size:22px;font-weight:650;letter-spacing:
 #appnames .srow{flex-wrap:nowrap} #appnames .srow>div{min-width:0;overflow-wrap:anywhere} #appnames .picker{flex:0 0 clamp(160px,30%,220px)}
 .sset h2.grp{font:650 24px var(--display);letter-spacing:-.02em;margin:40px 0 14px}
 .sgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.sset #view-card,.sset #tokens-card,.sset #dup-card:has(.duplist),.sset #acc-card:only-child{grid-column:1/-1}
+.sset #view-card,.sset #tokens-card,.sset :is(#dup-card,#split-card):has(.duplist),.sset #acc-card:only-child{grid-column:1/-1}
 @media (max-width:760px){.sgrid{grid-template-columns:1fr}}
 .sset{padding-bottom:72px}
 .sset .card .list > .empty{padding:0;text-align:left;font-size:14px;color:var(--text-2)}
@@ -238,6 +238,6 @@ h2.grp{font-family:var(--display);font-size:22px;font-weight:650;letter-spacing:
   .sset .sec.card{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--group)}
 }
 .dupnames label:has(.sl,.av){display:flex;align-items:center;gap:10px;padding-left:8px} .dupnames :is(.sl,.av){width:32px}
-.dup>div{flex:1} .dupno,.linkbtn{border:0;background:none;padding:0;font:500 13.5px var(--text-f);color:var(--text-2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line);cursor:pointer} .dupno{flex:none;min-height:36px;padding:0 4px}
+.sec p.err{color:var(--accent-text)} .dup>div{flex:1} #splitout .duplist{margin-top:18px} .dup .splitrow{display:flex;align-items:flex-start;gap:12px;overflow-wrap:anywhere} .splitrow .av{width:40px;flex:none} .splitrow b{font-weight:600} .splitrow>div{min-width:0} .dupno,.linkbtn{border:0;background:none;padding:0;font:500 13.5px var(--text-f);color:var(--text-2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line);cursor:pointer} .dupno{flex:none;min-height:36px;padding:0 4px}
 @media (hover:hover){:is(.dupno,.linkbtn):hover{color:var(--text)}} @media (max-width:600px){.dup{flex-wrap:wrap}.dup>div{flex:1 1 calc(100% - 44px)}.dupno{margin-left:32px}}
 #merged .e-find{max-width:320px;margin-bottom:6px}

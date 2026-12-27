@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
-	"errors"
 	"io"
 	"strconv"
 	"strings"
@@ -14,7 +13,18 @@ import (
 	"playtrail/internal/store"
 )
 
-func errFormat(msg string) error { return errors.New("unknown file format: " + msg) }
+// FormatError means that this is not the file an importer wanted. Say is for the person who chose it, the rest for the log.
+type FormatError struct{ Detail, Say string }
+
+func (e *FormatError) Error() string { return "unknown file format: " + e.Detail }
+
+// WrongFile is what a FormatError says when nothing more helpful is known.
+const WrongFile = "This is not an export this source can read. Check the source and the file"
+
+func errFormat(detail string) error { return &FormatError{detail, WrongFile} }
+
+// errChoose is for a file that is recognised but not the right one: say tells which one to choose.
+func errChoose(say string) error { return &FormatError{say, say} }
 
 func init() {
 	register(listenbrainz{})
@@ -71,7 +81,7 @@ func (listenbrainz) Parse(r io.Reader, emit func(store.Listen) error) error {
 	}
 	first, err := peekJSON(br)
 	if err != nil {
-		return errFormat("empty file")
+		return errChoose("This file is empty")
 	}
 	if first == '[' {
 		dec.Token()
@@ -112,7 +122,7 @@ func (lastfm) Parse(r io.Reader, emit func(store.Listen) error) error {
 	br := bufio.NewReaderSize(io.LimitReader(r, 512<<20), 1<<20)
 	first, err := peekJSON(br)
 	if err != nil {
-		return errFormat("empty file")
+		return errChoose("This file is empty")
 	}
 	if first == '{' || first == '[' {
 		return lastfmJSONStream(br, first, emit)
@@ -127,7 +137,7 @@ func csvWithHead(r io.Reader) (*csv.Reader, map[string]int, error) {
 	cr.LazyQuotes = true
 	head, err := cr.Read()
 	if err != nil {
-		return nil, nil, errFormat("empty CSV")
+		return nil, nil, errChoose("This file is empty")
 	}
 	idx := map[string]int{}
 	for i, h := range head {

@@ -39,24 +39,25 @@ func (s *Server) mergeDuplicates(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, 500, "Creating the safety copy failed, nothing was merged")
 		return
 	}
-	merged, skipped := 0, 0
+	merged, skipped, ids := 0, 0, []int64{}
 	for _, g := range in.Groups {
 		if len(g) < 2 || len(g) > 50 {
 			skipped++
 			continue
 		}
 		for _, from := range g[1:] {
-			if _, err := s.St.Merge(in.Kind, from, g[0], store.MergeOptions{}); err != nil {
+			id, err := s.St.Merge(in.Kind, from, g[0], store.MergeOptions{})
+			if err != nil {
 				skipped++
 				continue
 			}
-			merged++
+			merged, ids = merged+1, append(ids, id)
 		}
 	}
 	if merged > 0 {
 		s.Changed()
 	}
-	jsonOK(w, map[string]any{"merged": merged, "skipped": skipped})
+	jsonOK(w, map[string]any{"merged": merged, "skipped": skipped, "merges": ids})
 }
 
 // notDuplicates remembers that a group is not the same thing (undo takes that back), or with reset suggests everything again.

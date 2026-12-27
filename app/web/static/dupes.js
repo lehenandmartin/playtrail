@@ -2,6 +2,7 @@
 import { html, api, AuthError, fmtNum, plural, toast, confirmModal, nudge, sleeve, avatar, movedPages } from './lib.js';
 import { tr } from './i18n.js';
 import { ic } from './app.js';
+import { undoMerge } from './merge.js';
 
 const KINDS = [['artist', 'artists', 'Artists'], ['album', 'albums', 'Albums'], ['track', 'tracks', 'Tracks']];
 const group = (kind) => (g, i) => html`<div class="dup"><label class="dupon"><input type="checkbox" checked data-g="${i}" aria-label="${tr('Merge')}: ${g[0].name}"></label>
@@ -68,7 +69,11 @@ export function wireDupes(why, onMerge) {
     btn.disabled = true;
     try {
       const r = await api('duplicates/merge', { method: 'POST', body: { kind, groups } });
-      toast(r.skipped ? tr('{a} merged, {b} skipped.', { a: fmtNum(r.merged), b: fmtNum(r.skipped) }) : tr('{a} merged.', { a: fmtNum(r.merged) }));
+      const back = async () => { // the last one first: merges in one group can lean on each other
+        try { for (const id of r.merges.toReversed()) await undoMerge(id); toast(tr('Merge undone')); } catch (err) { if (!(err instanceof AuthError)) toast(why(err)); }
+        if (out.isConnected) { onMerge?.(); await show(true).catch(fail); }
+      };
+      toast(r.skipped ? tr('{a} merged, {b} skipped.', { a: fmtNum(r.merged), b: fmtNum(r.skipped) }) : tr('{a} merged.', { a: fmtNum(r.merged) }), r.merges.length ? { action: [tr('Undo'), back] } : {});
       if (kind !== 'track' && !r.skipped) groups.forEach(([keep, ...gone]) => gone.forEach((id) => movedPages.set(`/${kind}/${id}`, `/${kind}/${keep}`)));
       onMerge?.();
       await show(); // merging artists can turn up new double albums, merging albums new double tracks

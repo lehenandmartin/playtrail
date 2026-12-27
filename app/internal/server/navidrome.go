@@ -347,36 +347,3 @@ func (s *Server) SplitFeatArtists() {
 	}
 	s.St.SetSetting("feat_split_v1", "1")
 }
-
-// SplitStoredCredits runs once: artists stored as "A, B" become A and B when the library already credits those
-// two together. The database is copied to backups first; the copy counts as done too, so putting it back undoes this.
-func (s *Server) SplitStoredCredits() {
-	const done = "credit_split_v1"
-	if s.St.Setting(done, "") != "" {
-		return
-	}
-	found, err := s.St.StoredCredits()
-	if err != nil {
-		s.Log.Error("finding joined artists", "err", err)
-		return
-	}
-	if err := s.St.SetSetting(done, "1"); err != nil || len(found) == 0 {
-		return
-	}
-	if _, err := s.safetyCopy("artist-split"); err != nil { // no copy, no change: try again at the next start
-		s.Log.Error("copy before splitting artists", "err", err)
-		s.St.DeleteSetting(done)
-		return
-	}
-	n := 0
-	for _, c := range found {
-		if _, err := s.St.SplitArtist(c.ID, c.Names); err != nil {
-			s.Log.Warn("splitting artist failed", "name", c.Name, "err", err)
-			continue
-		}
-		n++
-		s.Log.Info("artist split", "name", c.Name)
-	}
-	s.Log.Info("joined artists split", "count", n)
-	s.Changed()
-}

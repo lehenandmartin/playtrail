@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"regexp"
@@ -125,7 +126,7 @@ func (s *Store) MergeSuggestions(kind string, id int64) ([]MergeSuggestion, erro
 	if err != nil {
 		return nil, err
 	}
-	tx, err := s.DB.Begin()
+	tx, err := s.DB.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}

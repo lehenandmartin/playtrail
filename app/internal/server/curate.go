@@ -109,7 +109,7 @@ func (s *Server) setImage(w http.ResponseWriter, r *http.Request) {
 			Search     bool
 			Suggestion string
 			Keep       bool
-			Undo       *undoPicture
+			Undo       *store.PictureUndo
 		}
 		if !decode(w, r, &in) {
 			return

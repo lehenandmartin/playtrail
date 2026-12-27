@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -303,19 +305,50 @@ func TestSplitStoredCredits(t *testing.T) {
 		m, _ := filepath.Glob(filepath.Join(e.dir, "backups", "before-artist-split-*.db"))
 		return m
 	}
+	add("September", "Fire", "Earth, Wind & Fire") // the usual way to write one act
+	add("EWF", "EWF", "Earth", "Wind & Fire")
+	add("Three", "Three", "Third, Fourth")
+	add("34", "34", "Third", "Fourth")
+	add("Again", "Joint", "North, South")
+
+	e.login()
+	list := func() (out []store.StoredCredit) {
+		t.Helper()
+		rr := e.do("GET", "/api/v1/splits", nil, nil)
+		var in struct{ Items []store.StoredCredit }
+		if err := json.Unmarshal(rr.Body.Bytes(), &in); err != nil || rr.Code != 200 || in.Items == nil {
+			t.Fatalf("%d %s", rr.Code, rr.Body)
+		}
+		return in.Items
+	}
+	split := func(body string) (code, n int) {
+		rr := e.do("POST", "/api/v1/splits", strings.NewReader(body), jsonHdr)
+		var in struct{ Split int }
+		json.Unmarshal(rr.Body.Bytes(), &in)
+		return rr.Code, in.Split
+	}
+	found := list()
+	if len(found) != 2 || found[0].Name != "North, South" || found[0].Plays != 3 || !slices.Equal(found[0].Names, []string{"North", "South"}) || found[1].Name != "Third, Fourth" {
+		t.Fatalf("suggested: %+v", found)
+	}
+	chosen := fmt.Sprintf(`{"items":[{"id":%d,"name":"North, South"},{"id":%d,"name":"Tyler, The Creator"},{"id":%d,"name":"Someone else"}]}`, id("North, South"), id("Tyler, The Creator"), id("Third, Fourth"))
 	os.WriteFile(filepath.Join(e.dir, "backups"), nil, 0o644) // no copy possible: nothing may change
-	e.srv.SplitStoredCredits()
-	if id("North, South") == 0 {
+	if code, _ := split(chosen); code != 500 || id("North, South") == 0 {
 		t.Fatal("split without a copy")
 	}
 	os.Remove(filepath.Join(e.dir, "backups"))
 
 	before, _ := e.st.Count(0)
-	e.srv.SplitStoredCredits()
+	if code, n := split(chosen); code != 200 || n != 1 {
+		t.Fatalf("%d, %d split", code, n)
+	}
+	if left := list(); len(left) != 1 || left[0].Name != "Third, Fourth" {
+		t.Fatalf("what was not chosen stays in the list: %+v", left)
+	}
 	if id("North, South") != 0 {
 		t.Error("North, South is still one artist")
 	}
-	for _, n := range []string{"Tyler, The Creator", "East, West", "Red, Blue", "Up, Down"} {
+	for _, n := range []string{"Tyler, The Creator", "East, West", "Red, Blue", "Up, Down", "Earth, Wind & Fire", "Third, Fourth"} {
 		if id(n) == 0 {
 			t.Errorf("%s must stay whole", n)
 		}
@@ -326,8 +359,8 @@ func TestSplitStoredCredits(t *testing.T) {
 	var album int64
 	e.st.DB.QueryRow(`SELECT id FROM albums WHERE title='Joint'`).Scan(&album)
 	al, err := e.st.GetAlbum(album)
-	if err != nil || len(al.Artists) != 2 || al.Artists[0].Title != "North" || al.Artists[1].Title != "South" || al.Plays != 3 {
-		t.Errorf("album: %+v, %v; want North, South and 3 plays", al, err)
+	if err != nil || len(al.Artists) != 2 || al.Artists[0].Title != "North" || al.Artists[1].Title != "South" || al.Plays != 4 {
+		t.Errorf("album: %+v, %v; want North, South and 4 plays", al, err)
 	}
 	var primary int
 	e.st.DB.QueryRow(`SELECT count(*) FROM track_artists x JOIN tracks t ON t.id=x.track_id WHERE t.title='One' AND x.is_primary=1 AND x.artist_id=?`, id("North")).Scan(&primary)
@@ -335,7 +368,6 @@ func TestSplitStoredCredits(t *testing.T) {
 		t.Error("North must be the main artist of One")
 	}
 
-	// the copy holds the old state, and does not split again when it is put back
 	if len(copies()) != 1 {
 		t.Fatalf("copies: %q", copies())
 	}
@@ -344,17 +376,36 @@ func TestSplitStoredCredits(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer old.Close()
-	srv := New(old, Config{DataDir: t.TempDir()}, nil, e.srv.Log)
-	srv.SplitStoredCredits()
-	var kept int
-	old.DB.QueryRow(`SELECT count(*) FROM artists WHERE name='North, South'`).Scan(&kept)
-	if kept != 1 {
-		t.Error("the copy must keep North, South, also after a start")
+	if left, err := old.StoredCredits(); err != nil || len(left) != 2 {
+		t.Errorf("the copy must hold the state from before: %+v %v", left, err)
 	}
-	add("Late", "Late", "Later, Than")
-	add("Late 2", "Late", "Later", "Than")
-	e.srv.SplitStoredCredits()
-	if len(copies()) != 1 || id("Later, Than") == 0 {
-		t.Error("it must run only once")
+
+	// "keep as one" is remembered, also for new listens, and can be taken back
+	whole := id("Third, Fourth")
+	keep := func(body string) {
+		t.Helper()
+		if rr := e.do("POST", "/api/v1/splits/"+id64(whole)+"/keep", strings.NewReader(body), jsonHdr); rr.Code != 200 {
+			t.Fatal(rr.Code, rr.Body)
+		}
+	}
+	plays := func(name string) (n int) {
+		e.st.DB.QueryRow(`SELECT count(*) FROM listens l JOIN track_artists x ON x.track_id=l.track_id WHERE x.artist_id=?`, id(name)).Scan(&n)
+		return n
+	}
+	sent := func(track string) {
+		t.Helper()
+		ts += 1000
+		if _, _, err := e.st.AddListen(store.Listen{Artists: []string{"Third, Fourth"}, Track: track, Album: track, TS: ts}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keep(`{}`)
+	sent("New")
+	if len(list()) != 0 || plays("Third, Fourth") != 2 {
+		t.Fatalf("still suggested, or a new listen was split: %+v, %d", list(), plays("Third, Fourth"))
+	}
+	keep(`{"undo":true}`)
+	if len(list()) != 1 {
+		t.Fatal("not suggested again")
 	}
 }

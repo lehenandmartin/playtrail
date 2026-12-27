@@ -32,7 +32,6 @@ func startUser(parent context.Context, cfg server.Config, sources []artwork.Sour
 	ctx, cancel := context.WithCancel(parent) // also aborts image checks that are still running
 	srv.SetContext(ctx)
 	srv.SplitFeatArtists()
-	srv.SplitStoredCredits()
 	if err := st.KeepCovers(); err != nil {
 		log.Error("keeping the covers failed", "err", err)
 	}

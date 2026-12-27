@@ -13,7 +13,8 @@ import (
 
 // Every merge is written down in `merges`: the rows that go away, what the kept side looked like, and which listens
 // moved. Undoing puts exactly those back. Listens that come in afterwards are kept in heard_as with the names they
-// were sent with, so undoing can sort those too. merge_items holds what a merge touched: a later merge of the same
+// were sent with, so undoing can sort those too; heard_too has the ones that did not count because the merged item was
+// already played at that moment. merge_items holds what a merge touched: a later merge of the same
 // things has to be undone first, and ids in it are never given to something new.
 
 // MergeOptions are the choices someone has when merging.
@@ -42,6 +43,7 @@ var rowCols = map[string]string{
 	"album_years":   "album_id,year",
 	"listens":       "track_id,ts,client,duration",
 	"heard_as":      "track_id,ts,sent",
+	"heard_too":     "track_id,ts,name,at,near,client,sent",
 }
 
 type tableRows map[string][][]any
@@ -452,8 +454,10 @@ func mergeTrack(tx *sql.Tx, r *mergeRecord) (err error) {
 		return err
 	}
 	if len(r.Clash) > 0 {
-		if err := r.Gone.read(tx, "heard_as", `track_id=? AND ts IN (SELECT ts FROM listens WHERE track_id=?)`, from, into); err != nil {
-			return err
+		for _, table := range []string{"heard_as", "heard_too"} {
+			if err := r.Gone.read(tx, table, `track_id=? AND ts IN (SELECT ts FROM listens WHERE track_id=?)`, from, into); err != nil {
+				return err
+			}
 		}
 		// which merge a listen at that second belongs to only shows when the last one is undone first
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO merge_items(merge_id,kind,item_id,kept) SELECT merge_id,'same second',item_id,0 FROM merge_items WHERE kind='track' AND item_id=? AND kept=1`, into); err != nil {
@@ -491,6 +495,40 @@ func keepHeard(tx *sql.Tx, trackID int64, l Listen) error {
 		return err
 	}
 	_, err = tx.Exec(`INSERT OR IGNORE INTO heard_as(track_id,ts,sent) VALUES(?,?,?)`, trackID, ts, string(sent))
+	return err
+}
+
+// keepSecond writes down a listen that does not count, because the merged item was already played at that moment
+// (track, ts). Without the merge it can be of something else: undoing sends it through the front door again. near says
+// how it was compared. The same thing sent again is left out.
+func keepSecond(tx *sql.Tx, track, ts int64, l Listen, near bool) error {
+	if merged, err := onMerged(tx, track); err != nil || !merged {
+		return err
+	}
+	name := func(l Listen) string {
+		k := PlayKey(l.Artists[0], l.Track)
+		if !near {
+			k += "\x00" + Key(strings.Join(l.Artists, "\x00")) + "\x00" + Key(l.Album)
+		}
+		return k
+	}
+	var shown string
+	switch err := tx.QueryRow(`SELECT sent FROM heard_as WHERE track_id=? AND ts=?`, track, ts).Scan(&shown); {
+	case err == nil:
+		var s Listen
+		if json.Unmarshal([]byte(shown), &s) == nil && len(s.Artists) > 0 && name(s) == name(l) {
+			return nil
+		}
+	case !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
+	at, client := l.TS, l.Client
+	l.TS, l.Client = 0, ""
+	sent, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`INSERT OR IGNORE INTO heard_too(track_id,ts,name,at,near,client,sent) VALUES(?,?,?,?,?,?,?)`, track, ts, name(l), at, near, client, string(sent))
 	return err
 }
 
@@ -563,6 +601,11 @@ func (s *Store) UndoMerge(id int64, dir string) (kind string, from int64, err er
 		if err := r.ints(); err != nil {
 			return "", 0, fmt.Errorf("merge record: %w", err)
 		}
+		if ok, err := sameKept(tx, &r); err != nil {
+			return "", 0, err
+		} else if !ok {
+			return "", 0, UserError(undoLost)
+		}
 		r.useSplits(splits)
 		switch r.Kind {
 		case "artist":
@@ -591,7 +634,7 @@ func (s *Store) UndoMerge(id int64, dir string) (kind string, from int64, err er
 		return "", 0, err
 	}
 	images = append(append(images, more...), emptied...)
-	if err := execAll(tx, nil, `DELETE FROM heard_as WHERE NOT EXISTS (SELECT 1 FROM merges)`, `DELETE FROM later_credits WHERE NOT EXISTS (SELECT 1 FROM merges)`); err != nil {
+	if err := execAll(tx, nil, `DELETE FROM heard_as WHERE NOT EXISTS (SELECT 1 FROM merges)`, `DELETE FROM heard_too WHERE NOT EXISTS (SELECT 1 FROM merges)`, `DELETE FROM later_credits WHERE NOT EXISTS (SELECT 1 FROM merges)`); err != nil {
 		return "", 0, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -604,6 +647,7 @@ func (s *Store) UndoMerge(id int64, dir string) (kind string, from int64, err er
 const (
 	undoLater = "Something in this was merged again later. Undo that merge first"
 	undoLost  = "What this was merged into no longer exists, so it can't be undone"
+	undoTaken = "An older version of Playtrail was used after this merge, so it can't be undone"
 )
 
 // undoBlocked says why a merge cannot be undone now, with the id of the merge that has to go first.
@@ -623,6 +667,14 @@ func undoBlocked(q execer, grp int64) (why string, first int64, err error) {
 		return "", 0, err
 	case lost:
 		return undoLost, 0, nil
+	}
+	var taken bool
+	if err := q.QueryRow(`SELECT EXISTS (SELECT 1 FROM merges m WHERE m.grp=? AND CASE m.kind WHEN 'artist' THEN EXISTS (SELECT 1 FROM artists WHERE id=m.from_id)
+		WHEN 'album' THEN EXISTS (SELECT 1 FROM albums WHERE id=m.from_id) ELSE EXISTS (SELECT 1 FROM tracks WHERE id=m.from_id) END)`, grp).Scan(&taken); err != nil {
+		return "", 0, err
+	}
+	if taken {
+		return undoTaken, 0, nil
 	}
 	return "", 0, nil
 }
@@ -707,17 +759,54 @@ func putItem(tx *sql.Tx, r *mergeRecord) error {
 			row[c.col] = nil
 		}
 	}
-	if err := putRow(tx, table, row); err != nil {
+	var taken bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM `+table+` WHERE id=?)`, r.From).Scan(&taken); err != nil {
 		return err
 	}
-	var name string
-	if err := tx.QueryRow(`SELECT `+mergeTables[r.Kind].name+` FROM `+table+` WHERE id=?`, r.From).Scan(&name); err != nil {
-		return fmt.Errorf("bringing back %s %d: %w", r.Kind, r.From, err)
+	if taken { // this version never gives such an id away
+		return UserError(undoTaken)
 	}
-	if name != r.Gone.text(table, 0, 1) {
-		return fmt.Errorf("%s %d is something else by now", r.Kind, r.From)
+	return putRow(tx, table, row)
+}
+
+// sameKept: the kept item is still the one from the merge. An older version can have restored a backup of another
+// library without clearing the merges.
+func sameKept(tx *sql.Tx, r *mergeRecord) (same bool, err error) {
+	for i := range r.Kept["aliases"] {
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM aliases WHERE kind=? AND item_id=? AND key=?)`, r.Kind, r.Into, r.Kept.text("aliases", i, 3)).Scan(&same); err != nil || same {
+			return same, err
+		}
 	}
-	return nil
+	return len(r.Kept["aliases"]) == 0, nil
+}
+
+// giveNameBack: the kept item got the name of the one that comes back. Two with one name cannot be told apart, so it
+// goes by its own name again.
+func giveNameBack(tx *sql.Tx, r *mergeRecord) error {
+	k := renameKinds[r.Kind]
+	was, now := r.Kept.text(k.table, 0, 1), ""
+	if err := tx.QueryRow(`SELECT `+k.col+` FROM `+k.table+` WHERE id=?`, r.Into).Scan(&now); err != nil || Key(now) == Key(was) {
+		return err
+	}
+	clash := func(name string) ([]int64, error) {
+		return column[int64](tx.Query(strings.TrimSuffix(k.clash, " LIMIT 1"), Key(name), r.Into))
+	}
+	if with, err := clash(now); err != nil || !slices.Contains(with, r.From) {
+		return err
+	}
+	if with, err := clash(was); err != nil || len(with) > 0 {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE `+k.table+` SET `+k.col+`=? WHERE id=?`, was, r.Into); err != nil {
+		return err
+	}
+	for i := range r.Kept["aliases"] {
+		if r.Kept.text("aliases", i, 3) == Key(now) {
+			return nil // it was known by that name before the merge too
+		}
+	}
+	_, err := tx.Exec(`DELETE FROM aliases WHERE kind=? AND item_id=? AND key=?`, r.Kind, r.Into, Key(now))
+	return err
 }
 
 // undoSide gives back the spellings, links and picture.
@@ -811,7 +900,7 @@ func undoArtist(tx *sql.Tx, r *mergeRecord) error {
 			}
 		}
 	}
-	return nil
+	return giveNameBack(tx, r)
 }
 
 // uncredit takes a credit away that came from the merge, or gives it back the role it had.
@@ -909,12 +998,15 @@ func undoAlbum(tx *sql.Tx, r *mergeRecord) error {
 			return err
 		}
 	}
+	if err := giveNameBack(tx, r); err != nil {
+		return err
+	}
 	_, err := tx.Exec(`DELETE FROM settings WHERE k='discs:'||?`, r.Into)
 	return err
 }
 
 func undoTrack(tx *sql.Tx, r *mergeRecord) error {
-	if err := errors.Join(putItem(tx, r), undoSide(tx, r), undoCredits(tx, r, "track_artists")); err != nil {
+	if err := errors.Join(putItem(tx, r), undoSide(tx, r), undoCredits(tx, r, "track_artists"), giveNameBack(tx, r)); err != nil {
 		return err
 	}
 	if d := r.Gone.num("tracks", 0, 4); d > 0 && r.Kept.num("tracks", 0, 4) == 0 {
@@ -935,9 +1027,11 @@ func undoTrack(tx *sql.Tx, r *mergeRecord) error {
 			return err
 		}
 	}
-	for _, row := range r.Gone["heard_as"] {
-		if err := putRow(tx, "heard_as", row); err != nil {
-			return err
+	for _, table := range []string{"heard_as", "heard_too"} {
+		for _, row := range r.Gone[table] {
+			if err := putRow(tx, table, row); err != nil {
+				return err
+			}
 		}
 	}
 	// all listens of either can have gone elsewhere, when a merge from before this one was undone first
@@ -958,17 +1052,22 @@ func sortHeard(tx *sql.Tx, grp int64) (images []string, err error) {
 	type heard struct {
 		track, ts int64
 		sent      string
+		second    bool // from heard_too
+		at        int64
+		near      bool
+		client    string
 	}
 	var all []heard
-	rows, err := tx.Query(`SELECT h.track_id,h.ts,h.sent FROM heard_as h JOIN tracks t ON t.id=h.track_id
+	rows, err := tx.Query(`SELECT h.track_id,h.ts,h.sent,h.second,h.at,h.near,h.client
+		FROM (SELECT track_id,ts,sent,0 AS second,ts AS at,0 AS near,'' AS client FROM heard_as UNION ALL SELECT track_id,ts,sent,1,at,near,client FROM heard_too) h JOIN tracks t ON t.id=h.track_id
 		WHERE EXISTS (SELECT 1 FROM merge_items WHERE merge_id=?1 AND (kind='track' AND item_id=t.id OR kind='album' AND item_id=t.album_id))
-		OR EXISTS (SELECT 1 FROM track_artists x JOIN merge_items i ON i.kind='artist' AND i.item_id=x.artist_id WHERE i.merge_id=?1 AND x.track_id=t.id) ORDER BY h.ts`, grp)
+		OR EXISTS (SELECT 1 FROM track_artists x JOIN merge_items i ON i.kind='artist' AND i.item_id=x.artist_id WHERE i.merge_id=?1 AND x.track_id=t.id) ORDER BY h.second,h.ts,h.at`, grp)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var h heard
-		if err := rows.Scan(&h.track, &h.ts, &h.sent); err != nil {
+		if err := rows.Scan(&h.track, &h.ts, &h.sent, &h.second, &h.at, &h.near, &h.client); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -998,11 +1097,53 @@ func sortHeard(tx *sql.Tx, grp int64) (images []string, err error) {
 			return nil, err
 		}
 	}
+	for track := range tracks {
+		if _, err := tx.Exec(`DELETE FROM heard_too WHERE track_id=?`, track); err != nil { // they go in again below
+			return nil, err
+		}
+	}
+	type waiting struct {
+		track int64
+		l     Listen
+		dur   int
+		sent  string
+	}
+	var wait []waiting
+	settle := func() error {
+		for _, w := range wait {
+			res, err := tx.Exec(`INSERT OR IGNORE INTO listens(track_id,ts,client,duration) VALUES(?,?,?,?)`, w.track, w.l.TS, w.l.Client, nullDur(w.dur))
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				err = keepSecond(tx, w.track, w.l.TS, w.l, false)
+			} else {
+				_, err = tx.Exec(`INSERT INTO heard_as(track_id,ts,sent) VALUES(?,?,?)`, w.track, w.l.TS, w.sent)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		wait = nil
+		return nil
+	}
 	left := map[int64]int64{} // track -> where its listens went
 	touched := map[int64]bool{}
 	for _, h := range all {
 		var l Listen
 		if err := json.Unmarshal([]byte(h.sent), &l); err != nil || len(l.Artists) == 0 || l.Track == "" {
+			continue
+		}
+		if h.second && len(wait) > 0 {
+			if err := settle(); err != nil {
+				return nil, err
+			}
+		}
+		if h.second { // after the others: it does not count again when what it was hidden behind is the same thing
+			l.TS, l.Client = h.at, h.client
+			if _, _, err := storeListen(tx, l, max(h.at-h.ts, h.ts-h.at), h.near); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		id, err := resolve(tx, l)
@@ -1012,11 +1153,23 @@ func sortHeard(tx *sql.Tx, grp int64) (images []string, err error) {
 		if id == h.track {
 			continue
 		}
-		if _, err := tx.Exec(`UPDATE OR IGNORE listens SET track_id=? WHERE track_id=? AND ts=?`, id, h.track, h.ts); err != nil {
+		res, err := tx.Exec(`UPDATE OR IGNORE listens SET track_id=? WHERE track_id=? AND ts=?`, id, h.track, h.ts)
+		if err != nil {
 			return nil, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 { // one is there already, which may still have to move itself
+			w := waiting{track: id, l: l, sent: h.sent}
+			w.l.TS = h.ts
+			if err := tx.QueryRow(`DELETE FROM listens WHERE track_id=? AND ts=? RETURNING client,coalesce(duration,0)`, h.track, h.ts).Scan(&w.l.Client, &w.dur); err != nil {
+				return nil, err
+			}
+			wait = append(wait, w)
 		}
 		left[h.track] = id
 		touched[h.track], touched[id] = true, true
+	}
+	if err := settle(); err != nil {
+		return nil, err
 	}
 	for id := range touched {
 		if err := rebuildTrackStats(tx, id); err != nil {

@@ -66,25 +66,17 @@ func (s *Server) suggested(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
-// usePicture gives an item a picture someone chose. The old one stays for undoFor, so undoPicture can put it back.
+// usePicture gives an item a picture someone chose. The old one stays for undoFor, so putBack can use it.
 func (s *Server) usePicture(w http.ResponseWriter, kind string, id int64, picture string) {
-	prev, decided := s.St.Image(kind, id), s.St.PictureDecision(kind, id)
-	if err := s.St.SetImage(kind, id, picture); err != nil {
+	undo, err := s.St.ChoosePicture(kind, id, picture, time.Now())
+	if err != nil {
 		s.St.DeleteUnreferencedImage(s.Art.Dir, picture)
-		jsonErr(w, 500, "Saving failed")
+		s.curateErr(w, "choosing a picture", err)
 		return
-	}
-	if err := s.St.DecidePicture(kind, id, store.PictureChosen); err != nil {
-		s.Log.Error("remembering a chosen picture", "err", err)
-	}
-	if prev != "" && prev != picture {
-		if err := s.St.RetirePicture(kind, id, prev, time.Now()); err != nil {
-			s.Log.Error("keeping a replaced picture", "err", err)
-		}
 	}
 	s.dropOldPictures(time.Now())
 	s.Changed()
-	jsonOK(w, map[string]any{"ok": true, "image": picture, "undo": undoPicture{prev, decided}})
+	jsonOK(w, map[string]any{"ok": true, "image": picture, "undo": undo})
 }
 
 func (s *Server) dropOldPictures(now time.Time) {
@@ -93,28 +85,17 @@ func (s *Server) dropOldPictures(now time.Time) {
 	}
 }
 
-// undoPicture is what an item had before a choice.
-type undoPicture struct {
-	Image   string `json:"image"`
-	Decided string `json:"decided"`
-}
-
 // putBack undoes a choice.
-func (s *Server) putBack(w http.ResponseWriter, kind string, id int64, to undoPicture) {
-	now := s.St.Image(kind, id)
-	if to.Image != "" && to.Image != now && !s.St.WasPicture(kind, id, to.Image) || to.Decided != "" && to.Decided != store.PictureChosen && to.Decided != store.PictureNone && to.Decided != store.PictureKept {
-		jsonErr(w, 409, "The earlier picture is no longer there")
+func (s *Server) putBack(w http.ResponseWriter, kind string, id int64, to store.PictureUndo) {
+	switch err := s.St.PutPictureBack(kind, id, to); {
+	case errors.Is(err, store.ErrPictureGone), errors.Is(err, store.ErrPictureNewer):
+		jsonErr(w, 409, err.Error())
+		return
+	case err != nil:
+		s.curateErr(w, "putting a picture back", err)
 		return
 	}
-	err := s.St.SetImage(kind, id, to.Image)
-	if err == nil {
-		err = s.St.DecidePicture(kind, id, to.Decided)
-	}
-	if err != nil {
-		jsonErr(w, 500, "Saving failed")
-		return
-	}
-	if now != "" && now != to.Image {
+	if now := *to.Now; now != "" && now != to.Image {
 		s.St.DeleteUnreferencedImage(s.Art.Dir, now)
 	}
 	s.Changed()
@@ -123,7 +104,7 @@ func (s *Server) putBack(w http.ResponseWriter, kind string, id int64, to undoPi
 
 // keepDrawn keeps the drawn cover: the item leaves the list and is not looked up by itself any more.
 func (s *Server) keepDrawn(w http.ResponseWriter, kind string, id int64) {
-	was := undoPicture{s.St.Image(kind, id), s.St.PictureDecision(kind, id)}
+	was := store.PictureUndo{Image: s.St.Image(kind, id), Decided: s.St.PictureDecision(kind, id), Now: new(string)}
 	if was.Image != "" {
 		jsonErr(w, 409, "This already has a picture")
 		return

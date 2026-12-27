@@ -89,7 +89,7 @@ func TestAppleMusicBadRowsAndFiles(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 	for name, c := range map[string][2]string{
-		"zip":      {"PK\x03\x04rest", "unpack"},
+		"zip":      {"PK\x03\x04rest", "Unpack"},
 		"activity": {"Song Name,Album Name,Event Start Timestamp\n", "Daily Tracks"},
 		"other":    {"a,b\n1,2\n", "track description"},
 	} {

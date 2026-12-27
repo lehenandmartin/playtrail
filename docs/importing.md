@@ -80,7 +80,7 @@ Compare the two sets of counts in the output. A successful migration ends with *
 
 | What you see | What to do |
 | --- | --- |
-| `unknown file format` | Check that you selected the right source, unpacked the ZIP and chose the file named above. |
+| `This is not an export this source can read` | Check that you selected the right source, unpacked the ZIP and chose the file named above. |
 | Some listens were added before it stopped | Solve the problem and import again. What is already there is skipped. |
 | Everything was skipped | Playtrail already had these listens. |
 | The upload stops with a large file | A reverse proxy may limit the size of uploads. Import through the local address of your server, or [raise the limit](SECURITY.md#set-up-https). |

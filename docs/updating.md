@@ -33,6 +33,8 @@ You can return to the stable release without losing your history.
 
 0.5 does not know two-step login and single sign-on. After going back, **your password alone is enough to sign in**.
 
+**Do not merge, restore a backup or tidy your library in the older version if you plan to come back to 0.6.** 0.5 does not know about merges you can undo. New listens are fine. When you update again, Playtrail refuses to undo a merge that the older version changed, instead of guessing.
+
 ## Backup
 
 **A backup covers one account.** If several people use your server, each of them needs their own.
@@ -47,7 +49,7 @@ age -d -o playtrail-backup.zip playtrail-backup-2026-01-01.zip.age
 
 | Included | Left out |
 | --- | --- |
-| Listening history, settings and pictures | API keys, active sessions, two-step login and the Navidrome connection |
+| Listening history, settings and pictures | API keys, active sessions, two-step login, the Navidrome connection and how Playtrail looks in your browser, such as the theme |
 
 ## Restore
 

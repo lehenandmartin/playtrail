@@ -42,7 +42,7 @@ type applePlay struct {
 func (appleMusic) Parse(r io.Reader, emit func(store.Listen) error) error {
 	br := bufio.NewReaderSize(r, 1<<20)
 	if b, _ := br.Peek(2); string(b) == "PK" {
-		return errFormat("this is a ZIP; unpack it and choose \"Apple Music - Play History Daily Tracks.csv\"")
+		return errChoose("This is a ZIP. Unpack it and choose \"Apple Music - Play History Daily Tracks.csv\"")
 	}
 	cr, idx, err := csvWithHead(br)
 	if err != nil {
@@ -51,7 +51,7 @@ func (appleMusic) Parse(r io.Reader, emit func(store.Listen) error) error {
 	for _, need := range []string{"track description", "date played", "play count", "play duration milliseconds"} {
 		if _, ok := idx[need]; !ok {
 			if _, activity := idx["event start timestamp"]; activity {
-				return errFormat("this file has no dependable artist names; choose \"Apple Music - Play History Daily Tracks.csv\"")
+				return errChoose("This file has no dependable artist names. Choose \"Apple Music - Play History Daily Tracks.csv\"")
 			}
 			return errFormat("column '" + need + "' is missing")
 		}

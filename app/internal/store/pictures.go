@@ -1,6 +1,8 @@
 package store
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -104,16 +106,107 @@ func (s *Store) PictureItems(all bool, q string, limit, offset int) (items []Pic
 
 // A picture someone replaced stays for a while, so it can be put back.
 
-const oldPicture = "old_picture:" // + picture id: "<kind>:<item id> <unix time>"
+const oldPicture = "old_picture:" // + "<picture id>:<kind>:<item id>": the unix time. Items can share a picture, so each has its own
 
-// RetirePicture marks a replaced picture of an item, to be deleted by DropRetired.
-func (s *Store) RetirePicture(kind string, id int64, image string, at time.Time) error {
-	return s.SetSetting(oldPicture+image, fmt.Sprintf("%s:%d %d", kind, id, at.Unix()))
+func oldPictureKey(kind string, id int64, image string) string {
+	return fmt.Sprintf("%s%s:%s:%d", oldPicture, image, kind, id)
 }
 
-// WasPicture reports whether image was the picture of this item and still exists.
-func (s *Store) WasPicture(kind string, id int64, image string) bool {
-	return strings.HasPrefix(s.Setting(oldPicture+image, ""), fmt.Sprintf("%s:%d ", kind, id))
+var (
+	// ErrItemGone: the artist or album was merged or removed meanwhile.
+	ErrItemGone = UserError("This no longer exists")
+	// ErrPictureGone: what an undo asks for was not the picture of this item, or is deleted by now.
+	ErrPictureGone = UserError("The earlier picture is no longer there")
+	// ErrPictureNewer: the item got another picture after the choice that is being undone.
+	ErrPictureNewer = UserError("The picture has changed again since, so it stays")
+)
+
+// PictureUndo is what putting back a choice needs: what the item had before, and what the choice made of it.
+type PictureUndo struct {
+	Image   string  `json:"image"`
+	Decided string  `json:"decided"`
+	Now     *string `json:"now"`
+}
+
+func pictureOf(tx *sql.Tx, table, kind string, id int64) (image, decided string, err error) {
+	err = tx.QueryRow(`SELECT coalesce(image,''),coalesce((SELECT v FROM settings WHERE k=?),'') FROM `+table+` WHERE id=?`, ownPictureKey(kind, id), id).Scan(&image, &decided)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrItemGone
+	}
+	return image, decided, err
+}
+
+func decide(tx *sql.Tx, kind string, id int64, what string) (err error) {
+	if what == "" {
+		_, err = tx.Exec(`DELETE FROM settings WHERE k=?`, ownPictureKey(kind, id))
+	} else {
+		_, err = tx.Exec(`INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, ownPictureKey(kind, id), what)
+	}
+	return err
+}
+
+// ChoosePicture gives an item the picture someone chose. The one it had stays until DropRetired, for PutPictureBack.
+func (s *Store) ChoosePicture(kind string, id int64, image string, at time.Time) (undo PictureUndo, err error) {
+	table, err := imageTable(kind)
+	if err != nil {
+		return undo, err
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return undo, err
+	}
+	defer tx.Rollback()
+	undo.Now = &image
+	if undo.Image, undo.Decided, err = pictureOf(tx, table, kind, id); err != nil {
+		return undo, err
+	}
+	if err := errors.Join(setImage(tx, table, kind, id, image), decide(tx, kind, id, PictureChosen)); err != nil {
+		return undo, err
+	}
+	if undo.Image != "" && undo.Image != image {
+		if _, err := tx.Exec(`INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, oldPictureKey(kind, id, undo.Image), strconv.FormatInt(at.Unix(), 10)); err != nil {
+			return undo, err
+		}
+	}
+	return undo, tx.Commit()
+}
+
+// PutPictureBack undoes a choice, as long as nothing else was chosen or found after it.
+func (s *Store) PutPictureBack(kind string, id int64, to PictureUndo) error {
+	table, err := imageTable(kind)
+	if err != nil {
+		return err
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now, decided, err := pictureOf(tx, table, kind, id)
+	if err != nil {
+		return err
+	}
+	if to.Now == nil || now != *to.Now || now == "" && decided != PictureNone {
+		return ErrPictureNewer
+	}
+	if to.Image != "" && to.Image != now {
+		var there bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM settings WHERE k=?)`, oldPictureKey(kind, id, to.Image)).Scan(&there); err != nil {
+			return err
+		}
+		if !there {
+			return ErrPictureGone
+		}
+	}
+	switch to.Decided {
+	case "", PictureChosen, PictureNone, PictureKept:
+	default:
+		return ErrPictureGone
+	}
+	if err := errors.Join(setImage(tx, table, kind, id, to.Image), decide(tx, kind, id, to.Decided)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // DropRetired deletes the pictures that were replaced before the given time.
@@ -129,19 +222,20 @@ func (s *Store) DropRetired(dir string, before time.Time) error {
 			rows.Close()
 			return err
 		}
-		_, at, _ := strings.Cut(v, " ")
-		if t, _ := strconv.ParseInt(at, 10, 64); t < before.Unix() {
-			gone = append(gone, strings.TrimPrefix(k, oldPicture))
+		// 0.6.0-beta.5 and older wrote the item in front of the time, not in the key
+		if t, _ := strconv.ParseInt(v[strings.LastIndex(v, " ")+1:], 10, 64); t < before.Unix() {
+			gone = append(gone, k)
 		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	for _, img := range gone {
-		if err := s.DeleteSetting(oldPicture + img); err != nil {
+	for _, k := range gone {
+		if err := s.DeleteSetting(k); err != nil {
 			return err
 		}
+		img, _, _ := strings.Cut(strings.TrimPrefix(k, oldPicture), ":")
 		s.DeleteUnreferencedImage(dir, img)
 	}
 	return nil

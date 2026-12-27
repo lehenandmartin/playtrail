@@ -146,7 +146,7 @@ func TestUndoMergePutsEverythingBack(t *testing.T) {
 			}
 			same(t, fmt.Sprintf("seed %d, merge %d", seed, i), before[i], dump(t, st))
 		}
-		for _, table := range []string{"merges", "merge_items", "heard_as"} {
+		for _, table := range []string{"merges", "merge_items", "heard_as", "heard_too"} {
 			if n := lines(t, st, `SELECT count(*) FROM `+table); n[0] != "[]interface {}{0}" {
 				t.Fatalf("seed %d: %s left in %s", seed, n, table)
 			}
@@ -160,6 +160,7 @@ func TestUndoMergePutsEverythingBack(t *testing.T) {
 func TestUndoMergeSortsLaterListens(t *testing.T) {
 	for seed := int64(0); seed < 2*rounds; seed++ {
 		alone := seed%2 == 0
+		busy := seed%4 == 0 // several things at the same second
 		sent := map[int64]Listen{}
 		r := rand.New(rand.NewSource(seed))
 		merged, never := open(t), open(t)
@@ -168,7 +169,9 @@ func TestUndoMergeSortsLaterListens(t *testing.T) {
 			if alone {
 				l.Artists = l.Artists[:1]
 			}
-			sent[l.TS] = l
+			if !busy {
+				sent[l.TS] = l
+			}
 			for _, st := range []*Store{merged, never} {
 				if _, _, err := st.AddListen(l); err != nil {
 					t.Fatal(err)
@@ -189,6 +192,10 @@ func TestUndoMergeSortsLaterListens(t *testing.T) {
 			}
 			for j := int64(0); j < 5; j++ {
 				both(randomListen(r, 1000*(i+1)+j))
+				if busy {
+					both(randomListen(r, 1000*(i+1)+j))
+					both(randomListen(r, 100+int64(r.Intn(20))))
+				}
 			}
 		}
 		for tries := 0; len(done) > 0; tries++ {
