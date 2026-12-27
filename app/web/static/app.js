@@ -387,7 +387,7 @@ async function render(path, scroll = 0, enter = true, dir = 0, opts = {}) {
     const was = shown; shown = path; if (page.title) titles.set(path, page.title);
     if (path !== was && !opts.swiped) farewell(view.querySelector(':scope>.banner'));
     const prev = cameFrom.get(path), back = page.back && prev && prev !== path ? [prev, titles.get(prev) || page.back[1]] : page.back;
-    document.querySelectorAll('#app > .top, #app > .tabbar').forEach((el) => { el.inert = false; }); // the edit window may have been left open
+    document.querySelectorAll('#app > :not(#view)').forEach((el) => { el.inert = false; }); // the edit window may have been left open
     view.innerHTML = (back ? html`<a class="back" href="${back[0]}" data-back>${ic('back')}${back[1]}</a>`.__raw : '') + page.body.__raw;
     if (!ready && small()) sharpen(hero(), small());
     chrome(path, page.title);

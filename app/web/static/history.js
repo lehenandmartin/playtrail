@@ -9,7 +9,8 @@ export const weekOf = (day) => step(day, -((new Date(day + 'T12:00:00').getDay()
 export const weekNo = (start) => { const t = new Date(step(start, W0 === 6 ? 3 : 4) + 'T12:00:00'); return Math.ceil((Math.round((t - new Date(t.getFullYear(), 0, 1, 12)) / 864e5) + 1) / 7); };
 /** "21 – 27 Sep", with the year only when it is not this one. */
 export const weekDates = (start) => { const a = new Date(start + 'T12:00:00'), z = new Date(step(start, 6) + 'T12:00:00'); return new Intl.DateTimeFormat(LOC, { day: 'numeric', month: 'short', year: z.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }).formatRange(a, z); };
-const dayText = (day) => new Date(day + 'T12:00:00').toLocaleDateString(LOC, { weekday: 'short', day: 'numeric', month: 'long' });
+/** The year only when it is not this one, with a short month so it fits on a phone. */
+const dayText = (day) => { const past = day.slice(0, 4) !== String(new Date().getFullYear()); return new Date(day + 'T12:00:00').toLocaleDateString(LOC, { weekday: 'short', day: 'numeric', month: past ? 'short' : 'long', year: past ? 'numeric' : undefined }); };
 const jumpBar = (day, q) => html`<div class="inline jump" style="margin:14px 0 6px">
   ${day ? '' : html`<label class="e-find">${ic('search')}<input class="field" id="histq" type="search" value="${q}" placeholder="${tr('Song or artist')}" aria-label="${tr('Search your history')}" autocomplete="off" spellcheck="false"></label>`}
   ${day ? html`<a class="btn ghost sq" href="/history/${step(day, -1)}" aria-label="${tr('Previous day')}">${ic('back')}</a>` : ''}

@@ -59,7 +59,7 @@ export function bindEdit(kind, item, { refresh, go }) {
   const box = $('#editbox');
   let closing, opener = null;
   const setInert = (on) => {
-    document.querySelectorAll('#app > .top, #app > .tabbar').forEach((el) => { el.inert = on; });
+    document.querySelectorAll('#app > :not(#view)').forEach((el) => { el.inert = on; });
     const view = box.parentElement;
     if (view) [...view.children].forEach((el) => { if (el !== box) el.inert = on; });
   };

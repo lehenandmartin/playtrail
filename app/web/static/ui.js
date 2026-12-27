@@ -184,12 +184,14 @@ export function heatmap(heat) {
   while (cells.length % 7) cells.push(null);
   const cols = cells.length / 7, mx = Math.max(...heat.counts, 1);
   const dayAt = (i) => { const d = new Date(first); d.setDate(d.getDate() + i - offset); return d; };
+  const weekAt = (c) => dayAt(Math.max(c * 7, offset)), monthOf = (c) => weekAt(c).getMonth();
   const cell = (n, i) => { if (n === null) return '<i style="visibility:hidden"></i>';
     const d = dayAt(i), tipText = `${dayShort.format(d)}: ${plural(n, 'listen', 'listens')}`;
     const aria = `${dayLong.format(d)}: ${plural(n, 'listen', 'listens')}`;
     return `<button type="button" tabindex="${i === offset + heat.counts.length - 1 ? 0 : -1}" data-day="${ymd(d)}" style="background:var(${HEAT[heatLevel(n, mx)]})" aria-label="${esc(aria)}" data-tip="${esc(tipText)}"></button>`; };
-  let prev = -1, lastCol = -9; // month name above the first week of each month, never two names touching
-  const months = Array.from({ length: cols }, (_, c) => { const d = dayAt(Math.max(c * 7, offset)); const m = d.getMonth(); const t = m !== prev && c < cols - 1 && c - lastCol >= 2 ? (lastCol = c, `<span style="grid-column:${c + 1}">${esc(d.toLocaleDateString(LOC, { month: 'short' }))}</span>`) : ''; prev = m; return t; }).join('');
+  // month name above the first week of each month, never two names touching: a few days left of the first month give way to the next one
+  const starts = Array.from({ length: cols }, (_, c) => c).filter((c) => !c || monthOf(c) !== monthOf(c - 1)), named = starts[1] < 2 ? starts.slice(1) : starts;
+  const months = named.filter((c, i) => c < cols - 1 && (!i || c - named[i - 1] >= 2)).map((c) => `<span style="grid-column:${c + 1}">${esc(weekAt(c).toLocaleDateString(LOC, { month: 'short' }))}</span>`).join('');
   return html`<div class="heatw"><div></div><div class="heatm" style="grid-template-columns:repeat(${cols},minmax(0,1fr))" aria-hidden="true">${raw(months)}</div>
     <div class="heatd" aria-hidden="true"><span>${WD[0]}</span><span></span><span>${WD[2]}</span><span></span><span>${WD[4]}</span><span></span><span>${WD[6]}</span></div>
     <div class="heat" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${raw(cells.map(cell).join(''))}</div></div>
