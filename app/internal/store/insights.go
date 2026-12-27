@@ -6,16 +6,26 @@ import (
 
 // DeleteListen removes one scrobble (a wrong or double one). track_stats follows via its trigger.
 func (s *Store) DeleteListen(trackID, ts int64) error {
-	res, err := s.DB.Exec(`DELETE FROM listens WHERE track_id=? AND ts=?`, trackID, ts)
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`DELETE FROM listens WHERE track_id=? AND ts=?`, trackID, ts)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return errors.New("listen not found")
 	}
+	if err := forget(tx, trackID, ts); err != nil {
+		return err
+	}
 	// the delete trigger only lowers plays; first/last time must follow (sorting on "Recently played")
-	_, err = s.DB.Exec(`UPDATE track_stats SET first_ts=(SELECT min(ts) FROM listens WHERE track_id=?1), last_ts=(SELECT max(ts) FROM listens WHERE track_id=?1) WHERE track_id=?1 AND EXISTS (SELECT 1 FROM listens WHERE track_id=?1)`, trackID)
-	return err
+	if _, err := tx.Exec(`UPDATE track_stats SET first_ts=(SELECT min(ts) FROM listens WHERE track_id=?1), last_ts=(SELECT max(ts) FROM listens WHERE track_id=?1) WHERE track_id=?1 AND EXISTS (SELECT 1 FROM listens WHERE track_id=?1)`, trackID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Seconds adds up the listening time in [from,to) for everything, one artist or one album.

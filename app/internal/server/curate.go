@@ -193,7 +193,14 @@ func (s *Server) splitArtist(w http.ResponseWriter, r *http.Request) {
 	s.RestoreMu.RLock()
 	defer s.RestoreMu.RUnlock()
 	oldImg := s.St.Image("artist", pathID(r))
+	done, err := s.splitCopy(oldImg)
+	if err != nil {
+		s.Log.Error("safety copy before splitting", "err", err)
+		jsonErr(w, 500, "Creating the safety copy failed, nothing was split")
+		return
+	}
 	ids, err := s.St.SplitArtist(pathID(r), in.Names)
+	done(err == nil)
 	if err != nil {
 		s.curateErr(w, "split artist", err)
 		return

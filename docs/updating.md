@@ -55,9 +55,11 @@ age -d -o playtrail-backup.zip playtrail-backup-2026-01-01.zip.age
 
 **Restoring replaces the current account's data.** Playtrail first saves a copy in `backups/` inside the data directory. It keeps the three newest copies and deletes them after 30 days. The pictures from before the restore are next to the copy, in a folder with the same name that ends in `.images`.
 
+Playtrail makes the same kind of copy before it splits artists or merges duplicates. For a split, the pictures of those artists are next to it.
+
 1. Check that you are signed in to the account you want to restore.
 2. Open **Settings → Import and backup** and select **Choose backup**.
-3. Select the file and enter its password if it has one. Then select **Restore** and confirm.
+3. Select the file and enter its password if it has one. Then select **Restore** and confirm. If pictures are missing from the backup, Playtrail says how many and looks for them again.
 4. Check a familiar date in **History**. On a new server, create fresh API keys and reconnect Navidrome if you use it.
 
 ## Export your listens

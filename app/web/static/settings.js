@@ -328,7 +328,9 @@ export async function settingsPage() {
       lock(true); out.textContent = tr('Restoring… keep this page open.');
       try {
         const r = await api('restore', { method: 'POST', body });
-        out.textContent = tr('Restored: {n}.', { n: plural(r.listens, 'listen', 'listens') }); f.file.value = ''; f.file.dispatchEvent(new Event('change'));
+        out.textContent = tr('Restored: {n}.', { n: plural(r.listens, 'listen', 'listens') });
+        if (r.missing) toast(tr('This backup misses {n}. Playtrail looks for them again.', { n: plural(r.missing, 'picture', 'pictures') }), { action: [tr('Close'), () => {}] }); // stays longer, also when the page is made again
+        f.file.value = ''; f.file.dispatchEvent(new Event('change'));
         setTimeout(refresh, 1200);
       } catch (err) {
         if (!(err instanceof AuthError)) out.innerHTML = html`<p class="err" role="alert">${why(err)}</p>`.__raw;

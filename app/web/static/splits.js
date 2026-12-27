@@ -6,7 +6,7 @@ import { ic } from './app.js';
 const row = (it, i) => html`<div class="dup"><label class="dupon"><input type="checkbox" checked data-s="${i}" aria-label="${tr('Split')}: ${it.name}"></label>
   <div class="splitrow">${avatar(it.id, it.name, it.image)}<div><b>${it.name}</b> <span class="muted">(${fmtNum(it.plays)}×)</span><small class="muted">${tr('Becomes: {x}', { x: it.names.join(' · ') })}</small></div></div><button class="dupno" type="button" data-whole="${i}">${tr('Is one artist')}</button></div>`;
 
-export const splitsCard = html`<p>${tr('Finds artists that are stored as one, such as "A, B", while your library also knows them apart. Nothing is split until you choose.')}</p>
+export const splitsCard = html`<p>${tr('Finds artists that are stored as one, such as "A, B", while another track names A and B as two artists. Nothing is split until you choose.')}</p>
   <div class="inline"><button class="btn ghost" id="splitfind" type="button">${ic('search')}${tr('Find joined artists')}</button></div><div id="splitout" aria-live="polite"></div>`;
 
 export function wireSplits(why) {

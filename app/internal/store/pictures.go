@@ -171,42 +171,50 @@ func (s *Store) ChoosePicture(kind string, id int64, image string, at time.Time)
 	return undo, tx.Commit()
 }
 
-// PutPictureBack undoes a choice, as long as nothing else was chosen or found after it.
-func (s *Store) PutPictureBack(kind string, id int64, to PictureUndo) error {
+// insteadOf is the value of an old_picture key when the item goes back to another picture than the one in that key.
+func insteadOf(image, decided, at string) string { return "now:" + image + ":" + decided + " " + at }
+
+// PutPictureBack undoes a choice, as long as nothing else was chosen or found after it. It returns the picture the item
+// has then.
+func (s *Store) PutPictureBack(kind string, id int64, to PictureUndo) (string, error) {
 	table, err := imageTable(kind)
 	if err != nil {
-		return err
+		return "", err
 	}
 	tx, err := s.DB.Begin()
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer tx.Rollback()
 	now, decided, err := pictureOf(tx, table, kind, id)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if to.Now == nil || now != *to.Now || now == "" && decided != PictureNone {
-		return ErrPictureNewer
+		return "", ErrPictureNewer
 	}
 	if to.Image != "" && to.Image != now {
-		var there bool
-		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM settings WHERE k=?)`, oldPictureKey(kind, id, to.Image)).Scan(&there); err != nil {
-			return err
+		var v string
+		switch err := tx.QueryRow(`SELECT v FROM settings WHERE k=?`, oldPictureKey(kind, id, to.Image)).Scan(&v); {
+		case errors.Is(err, sql.ErrNoRows):
+			return "", ErrPictureGone
+		case err != nil:
+			return "", err
 		}
-		if !there {
-			return ErrPictureGone
+		if v, ok := strings.CutPrefix(v, "now:"); ok { // that picture came from a merge that was undone since
+			v, _, _ = strings.Cut(v, " ")
+			to.Image, to.Decided, _ = strings.Cut(v, ":")
 		}
 	}
 	switch to.Decided {
 	case "", PictureChosen, PictureNone, PictureKept:
 	default:
-		return ErrPictureGone
+		return "", ErrPictureGone
 	}
 	if err := errors.Join(setImage(tx, table, kind, id, to.Image), decide(tx, kind, id, to.Decided)); err != nil {
-		return err
+		return "", err
 	}
-	return tx.Commit()
+	return to.Image, tx.Commit()
 }
 
 // DropRetired deletes the pictures that were replaced before the given time.

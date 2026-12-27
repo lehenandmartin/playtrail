@@ -87,7 +87,8 @@ func (s *Server) dropOldPictures(now time.Time) {
 
 // putBack undoes a choice.
 func (s *Server) putBack(w http.ResponseWriter, kind string, id int64, to store.PictureUndo) {
-	switch err := s.St.PutPictureBack(kind, id, to); {
+	image, err := s.St.PutPictureBack(kind, id, to)
+	switch {
 	case errors.Is(err, store.ErrPictureGone), errors.Is(err, store.ErrPictureNewer):
 		jsonErr(w, 409, err.Error())
 		return
@@ -95,11 +96,11 @@ func (s *Server) putBack(w http.ResponseWriter, kind string, id int64, to store.
 		s.curateErr(w, "putting a picture back", err)
 		return
 	}
-	if now := *to.Now; now != "" && now != to.Image {
+	if now := *to.Now; now != "" && now != image {
 		s.St.DeleteUnreferencedImage(s.Art.Dir, now)
 	}
 	s.Changed()
-	jsonOK(w, map[string]any{"ok": true, "image": to.Image})
+	jsonOK(w, map[string]any{"ok": true, "image": image})
 }
 
 // keepDrawn keeps the drawn cover: the item leaves the list and is not looked up by itself any more.

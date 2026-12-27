@@ -11,11 +11,12 @@ function overview(p) {
   return html`<section class="implook" aria-labelledby="impnew"><h4 id="impnew" tabindex="-1">${p.added ? plural(p.added, 'new listen', 'new listens') : tr('Nothing new to import')}</h4>
     <dl>${p.files > 1 ? line(tr('Files'), fmtNum(p.files)) : ''}
       ${p.added ? line(tr('New in your library'), [plural(p.artists, 'artist', 'artists'), plural(p.tracks, 'track', 'tracks')].join(' · ')) : ''}
-      ${line(tr('Already in Playtrail'), fmtNum(p.skipped))}
+      ${line(tr('Already in Playtrail'), fmtNum(p.skipped - p.kept))}
+      ${p.kept ? line(tr('Kept for later'), fmtNum(p.kept), html`<ul><li>${tr('Hidden by a merge. They come back if you undo that merge.')}</li></ul>`) : ''}
       ${p.first ? line(tr('Period'), days[0] === days[1] ? days[0] : days.join(' – ')) : ''}
       ${left ? line(tr('Left out'), fmtNum(left), html`<ul>${WHY.filter(([k]) => p.left[k]).map(([k, text]) => html`<li>${tr(text)}: ${fmtNum(p.left[k])}</li>`)}</ul>`) : ''}</dl>
     ${p.examples.length ? html`<p class="note">${tr('The first tracks in the file. Are the artist and title right?')}</p><ul class="impfirst">${p.examples.map((x) => html`<li><b>${x.title}</b><span>${x.artist}${x.album ? ' · ' + x.album : ''}</span><time>${fmtDate(x.ts)}</time></li>`)}</ul>` : ''}
-    <div class="inline">${p.added ? html`<button class="btn" type="button" data-import>${tr('Import {n}', { n: fmtNum(p.added) })}</button>` : ''}<button class="btn ghost" type="button" data-importno>${tr(p.added ? 'Cancel' : 'Close')}</button></div></section>`;
+    <div class="inline">${p.added || p.kept ? html`<button class="btn" type="button" data-import>${p.added ? tr('Import {n}', { n: fmtNum(p.added) }) : tr('Keep {n} for later', { n: fmtNum(p.kept) })}</button>` : ''}<button class="btn ghost" type="button" data-importno>${tr(p.added || p.kept ? 'Cancel' : 'Close')}</button></div></section>`;
 }
 
 export function wireImport(why) {
@@ -55,7 +56,8 @@ export function wireImport(why) {
     const r = await send(false);
     if (!r) return;
     f.file.value = ''; f.file.dispatchEvent(new Event('change', { bubbles: true }));
-    show(tr('Done: {a} added, {b} already there, {c} left out.', { a: fmtNum(r.added), b: fmtNum(r.skipped), c: fmtNum(total(r.left)) }));
+    const there = r.skipped - r.kept;
+    show(tr(there === 1 ? 'Done: {a} added, 1 already there, {c} left out.' : 'Done: {a} added, {b} already there, {c} left out.', { a: fmtNum(r.added), b: fmtNum(there), c: fmtNum(total(r.left)) }) + (r.kept ? ' ' + tr('{n} kept for later.', { n: fmtNum(r.kept) }) : ''));
     reveal(f);
     look.focus({ preventScroll: true });
   });

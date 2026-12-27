@@ -18,6 +18,7 @@ import (
 type imported struct {
 	importers.Summary
 	files int
+	kept  int // hidden by a merge: they come back when that is undone
 }
 
 // left counts the lines that are no listen, by reason.
@@ -38,13 +39,29 @@ func (s *Server) readImport(w http.ResponseWriter, r *http.Request, st *store.St
 		jsonErr(w, 400, "Send the file as a form upload")
 		return total, false
 	}
+	hidden, err := st.HeardToo()
+	if err != nil {
+		s.Log.Error("counting hidden listens", "err", err)
+		jsonErr(w, 500, failed)
+		return total, false
+	}
+	stop := func(file, say string, err error) {
+		s.Log.Warn("import stopped", "source", imp.ID(), "added", total.Added, "preview", st != s.St, "err", err)
+		out := map[string]any{"error": say, "code": 422, "file": file, "added": 0}
+		if st == s.St {
+			out["added"] = total.Added
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(422)
+		_ = json.NewEncoder(w).Encode(out)
+	}
 	for {
 		part, err := mr.NextPart()
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			jsonErr(w, 400, "Upload failed")
+		if err != nil { // also between two files: what is in by then has to be told
+			stop("", failed, err)
 			return total, false
 		}
 		if part.FileName() == "" {
@@ -57,20 +74,13 @@ func (s *Server) readImport(w http.ResponseWriter, r *http.Request, st *store.St
 			total.Left[why] += n
 		}
 		if err != nil {
-			s.Log.Warn("import stopped", "source", imp.ID(), "added", total.Added, "preview", st != s.St, "err", err)
 			say, wrong, tooBig := failed, new(importers.FormatError), new(http.MaxBytesError)
 			if errors.As(err, &wrong) {
 				say = wrong.Say
 			} else if errors.As(err, &tooBig) {
 				say = "These files are too large to import in one go. Choose fewer at a time"
 			}
-			out := map[string]any{"error": say, "code": 422, "file": part.FileName(), "added": 0}
-			if st == s.St {
-				out["added"] = total.Added
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(422)
-			_ = json.NewEncoder(w).Encode(out)
+			stop(part.FileName(), say, err)
 			return total, false
 		}
 	}
@@ -78,6 +88,11 @@ func (s *Server) readImport(w http.ResponseWriter, r *http.Request, st *store.St
 		jsonErr(w, 400, "No file received")
 		return total, false
 	}
+	now, err := st.HeardToo()
+	if err != nil {
+		s.Log.Error("counting hidden listens", "err", err)
+	}
+	total.kept = max(0, now-hidden)
 	return total, true
 }
 
@@ -95,7 +110,7 @@ func (s *Server) runImport(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	jsonOK(w, map[string]any{"files": total.files, "read": total.Read, "added": total.Added, "skipped": total.Skipped, "invalid": total.Invalid, "left": total.left()})
+	jsonOK(w, map[string]any{"files": total.files, "read": total.Read, "added": total.Added, "skipped": total.Skipped, "kept": total.kept, "invalid": total.Invalid, "left": total.left()})
 }
 
 // previewImport tells what an import would do. It really runs the import, on a copy of the database that is thrown
@@ -152,7 +167,7 @@ func (s *Server) previewImport(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, 500, failed)
 		return
 	}
-	jsonOK(w, map[string]any{"files": total.files, "added": total.Added, "skipped": total.Skipped, "left": total.left(),
+	jsonOK(w, map[string]any{"files": total.files, "added": total.Added, "skipped": total.Skipped, "kept": total.kept, "left": total.left(),
 		"artists": moreArtists - artists, "tracks": moreTracks - tracks, "first": first, "last": last, "examples": examples})
 }
 

@@ -165,6 +165,7 @@ export default {
   'Copying does not work here; the key is selected, copy it yourself': '這裡無法使用複製功能；金鑰已選取，請自行複製',
   'Connected to Navidrome': '已連接到 Navidrome', 'Searching again': '正在重新搜尋', 'Checking {n}': '正在檢查 {n}',
   'Choose a file that is not empty first.': '請先選擇一個非空檔案。', 'Importing… keep this page open, this can take a while.': '正在匯入…請保持此頁面開啟，這可能需要一些時間。',
+  'Done: {a} added, 1 already there, {c} left out.': '完成：已新增 {a} 筆，1 筆已存在，略過 {c} 筆。',
   'Done: {a} added, {b} already there, {c} left out.': '完成：已新增 {a} 筆，{b} 筆已存在，略過 {c} 筆。',
   'Choose a backup file (.zip) first.': '請先選擇備份檔案（.zip）。', 'All current data will be replaced by the backup. Continue?': '目前所有資料都會被備份取代。要繼續嗎？',
   'Restoring… keep this page open.': '正在還原…請保持此頁面開啟。', 'Restored: {n}.': '已還原：{n}。', 'Saved': '已儲存', 'Password changed': '密碼已變更',

@@ -60,7 +60,7 @@ export function wireDupes(why, onMerge) {
     const groups = [...btn.parentElement.querySelectorAll('[data-g]:checked')].map((c) => {
       const ids = found[k][c.dataset.g].map((it) => it.id), keep = ids[c.closest('.dup').querySelector('[type=radio]:checked').value];
       return [keep, ...ids.filter((id) => id !== keep)]; // the server keeps the first
-    });
+    }), names = groups.map((g) => g.map((id) => found[k].flat().find((it) => it.id === id).name)); // of what is on the screen: it can be old
     if (!groups.length) { nudge(btn, tr('Select something first')); return; }
     asking = true;
     const yes = await confirmModal(tr('Merge {n} of {kind}? You can undo this later under "Merged earlier".', { n: plural(groups.length, 'group', 'groups'), kind: tr(k) }), { okLabel: tr('Merge') });
@@ -68,7 +68,7 @@ export function wireDupes(why, onMerge) {
     if (!yes) return;
     btn.disabled = true;
     try {
-      const r = await api('duplicates/merge', { method: 'POST', body: { kind, groups } });
+      const r = await api('duplicates/merge', { method: 'POST', body: { kind, groups, names } });
       const back = async () => { // the last one first: merges in one group can lean on each other
         try { for (const id of r.merges.toReversed()) await undoMerge(id); toast(tr('Merge undone')); } catch (err) { if (!(err instanceof AuthError)) toast(why(err)); }
         if (out.isConnected) { onMerge?.(); await show(true).catch(fail); }

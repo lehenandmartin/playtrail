@@ -52,9 +52,13 @@ func (s *Server) splitChosen(w http.ResponseWriter, r *http.Request) {
 			delete(now, it.ID)
 		}
 	}
-	split, moved := 0, map[int64]int64{}
+	split, moved, done := 0, map[int64]int64{}, func(bool) {}
 	if len(todo) > 0 {
-		if _, err := s.safetyCopy("artist-split"); err != nil {
+		var images []string
+		for _, c := range todo {
+			images = append(images, c.Image)
+		}
+		if done, err = s.splitCopy(images...); err != nil {
 			s.Log.Error("safety copy before splitting", "err", err)
 			jsonErr(w, 500, "Creating the safety copy failed, nothing was split")
 			return
@@ -72,6 +76,7 @@ func (s *Server) splitChosen(w http.ResponseWriter, r *http.Request) {
 			s.St.DeleteUnreferencedImage(s.Art.Dir, c.Image)
 		}
 	}
+	done(split > 0)
 	if split > 0 {
 		s.Changed()
 	}

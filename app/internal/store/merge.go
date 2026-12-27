@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -58,6 +57,7 @@ type mergeRecord struct {
 	Image    string        `json:",omitempty"` // the picture the merge gave the kept side
 	Clash    []int64       `json:",omitempty"` // listens both had at the same second
 	Unplayed bool          `json:",omitempty"` // a kept track that had no listens of its own
+	Deleted  []int64       `json:",omitempty"` // of Clash: deleted since, so they do not come back
 	Moved    []int64       `json:",omitempty"` // tracks that went to the kept album as they were
 	Tracks   []mergeRecord `json:",omitempty"` // tracks that were merged along with their album
 }
@@ -110,6 +110,86 @@ func (t tableRows) text(table string, row, col int) string {
 		return s
 	}
 	return ""
+}
+
+func readRecord(raw string) (r mergeRecord, err error) {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+	if err = dec.Decode(&r); err == nil {
+		err = r.ints()
+	}
+	if err != nil {
+		err = fmt.Errorf("merge record: %w", err)
+	}
+	return r, err
+}
+
+// forget is for a listen of a track that someone deletes: of two at the very same second a merge kept one, and
+// undoing must not bring the other one back.
+func forget(tx *sql.Tx, track, ts int64) error {
+	var any bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM merges WHERE data LIKE '%"Clash":%')`).Scan(&any); err != nil || !any {
+		return err
+	}
+	type stored struct {
+		id  int64
+		raw string
+	}
+	rows, err := tx.Query(`SELECT id,data FROM merges WHERE kind!='artist' AND grp IN (SELECT merge_id FROM merge_items WHERE kind='track' AND item_id=? AND kept=1)`, track)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var all []stored
+	for rows.Next() {
+		var s stored
+		if err := rows.Scan(&s.id, &s.raw); err != nil {
+			return err
+		}
+		all = append(all, s)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	for _, s := range all {
+		r, err := readRecord(s.raw)
+		if err != nil {
+			return err
+		}
+		tracks, changed := []*mergeRecord{&r}, false
+		if r.Kind == "album" {
+			tracks = nil
+			for i := range r.Tracks {
+				tracks = append(tracks, &r.Tracks[i])
+			}
+		}
+		for _, t := range tracks {
+			had := false
+			for i := range t.Gone["listens"] {
+				had = had || t.Gone.num("listens", i, 1) == ts
+			}
+			if t.Into != track || !had || slices.Contains(t.Deleted, ts) {
+				continue
+			}
+			if slices.Contains(t.Clash, ts) {
+				t.Deleted, changed = append(t.Deleted, ts), true
+			}
+			if err := forget(tx, t.From, ts); err != nil { // something can have been merged into that one before
+				return err
+			}
+		}
+		if !changed {
+			continue
+		}
+		data, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE merges SET data=? WHERE id=?`, string(data), s.id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ints turns the numbers of a decoded record back into int64.
@@ -499,15 +579,15 @@ func keepHeard(tx *sql.Tx, trackID int64, l Listen) error {
 }
 
 // keepSecond writes down a listen that does not count, because the merged item was already played at that moment
-// (track, ts). Without the merge it can be of something else: undoing sends it through the front door again. near says
-// how it was compared. The same thing sent again is left out.
-func keepSecond(tx *sql.Tx, track, ts int64, l Listen, near bool) error {
+// (track, ts). Without the merge it can be of something else: undoing sends it through the front door again. window is
+// within how many seconds it was compared, 0 for only the same second. The same thing sent again is left out.
+func keepSecond(tx *sql.Tx, track, ts int64, l Listen, window int64) error {
 	if merged, err := onMerged(tx, track); err != nil || !merged {
 		return err
 	}
 	name := func(l Listen) string {
 		k := PlayKey(l.Artists[0], l.Track)
-		if !near {
+		if window == 0 {
 			k += "\x00" + Key(strings.Join(l.Artists, "\x00")) + "\x00" + Key(l.Album)
 		}
 		return k
@@ -528,7 +608,7 @@ func keepSecond(tx *sql.Tx, track, ts int64, l Listen, near bool) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`INSERT OR IGNORE INTO heard_too(track_id,ts,name,at,near,client,sent) VALUES(?,?,?,?,?,?,?)`, track, ts, name(l), at, near, client, string(sent))
+	_, err = tx.Exec(`INSERT OR IGNORE INTO heard_too(track_id,ts,name,at,near,client,sent) VALUES(?,?,?,?,?,?,?)`, track, ts, name(l), at, window, client, string(sent))
 	return err
 }
 
@@ -592,14 +672,9 @@ func (s *Store) UndoMerge(id int64, dir string) (kind string, from int64, err er
 		return "", 0, err
 	}
 	for _, raw := range stored {
-		var r mergeRecord
-		dec := json.NewDecoder(bytes.NewReader([]byte(raw)))
-		dec.UseNumber()
-		if err := dec.Decode(&r); err != nil {
-			return "", 0, fmt.Errorf("merge record: %w", err)
-		}
-		if err := r.ints(); err != nil {
-			return "", 0, fmt.Errorf("merge record: %w", err)
+		r, err := readRecord(raw)
+		if err != nil {
+			return "", 0, err
 		}
 		if ok, err := sameKept(tx, &r); err != nil {
 			return "", 0, err
@@ -854,7 +929,7 @@ func undoSide(tx *sql.Tx, r *mergeRecord) error {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return nil // it got another picture since
+		return passUndo(tx, r) // it got another picture since
 	}
 	if _, err := tx.Exec(`DELETE FROM settings WHERE k=?`, ownPictureKey(r.Kind, r.Into)); err != nil {
 		return err
@@ -865,6 +940,25 @@ func undoSide(tx *sql.Tx, r *mergeRecord) error {
 		}
 	}
 	return nil
+}
+
+// passUndo: the kept item got another picture since the merge, and that choice can still be undone. It then goes back to
+// the picture from before the merge, not to the one that belongs to the item that came back.
+func passUndo(tx *sql.Tx, r *mergeRecord) error {
+	key := oldPictureKey(r.Kind, r.Into, r.Image)
+	var at string
+	switch err := tx.QueryRow(`SELECT v FROM settings WHERE k=?`, key).Scan(&at); {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil:
+		return err
+	}
+	was, decided := r.Kept.text(mergeTables[r.Kind].table, 0, 3), r.Kept.text("settings", 0, 1)
+	if _, err := tx.Exec(`UPDATE settings SET v=? WHERE k=?`, insteadOf(was, decided, at), key); err != nil || was == "" {
+		return err
+	}
+	_, err := tx.Exec(`INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO NOTHING`, oldPictureKey(r.Kind, r.Into, was), at)
+	return err
 }
 
 func undoArtist(tx *sql.Tx, r *mergeRecord) error {
@@ -1016,6 +1110,9 @@ func undoTrack(tx *sql.Tx, r *mergeRecord) error {
 	}
 	for i, row := range r.Gone["listens"] {
 		ts := r.Gone.num("listens", i, 1)
+		if slices.Contains(r.Deleted, ts) {
+			continue
+		}
 		if slices.Contains(r.Clash, ts) {
 			if err := putRow(tx, "listens", row); err != nil {
 				return err
@@ -1028,7 +1125,10 @@ func undoTrack(tx *sql.Tx, r *mergeRecord) error {
 		}
 	}
 	for _, table := range []string{"heard_as", "heard_too"} {
-		for _, row := range r.Gone[table] {
+		for i, row := range r.Gone[table] {
+			if slices.Contains(r.Deleted, r.Gone.num(table, i, 1)) {
+				continue
+			}
 			if err := putRow(tx, table, row); err != nil {
 				return err
 			}
@@ -1054,7 +1154,7 @@ func sortHeard(tx *sql.Tx, grp int64) (images []string, err error) {
 		sent      string
 		second    bool // from heard_too
 		at        int64
-		near      bool
+		window    int64
 		client    string
 	}
 	var all []heard
@@ -1067,7 +1167,7 @@ func sortHeard(tx *sql.Tx, grp int64) (images []string, err error) {
 	}
 	for rows.Next() {
 		var h heard
-		if err := rows.Scan(&h.track, &h.ts, &h.sent, &h.second, &h.at, &h.near, &h.client); err != nil {
+		if err := rows.Scan(&h.track, &h.ts, &h.sent, &h.second, &h.at, &h.window, &h.client); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -1116,7 +1216,7 @@ func sortHeard(tx *sql.Tx, grp int64) (images []string, err error) {
 				return err
 			}
 			if n, _ := res.RowsAffected(); n == 0 {
-				err = keepSecond(tx, w.track, w.l.TS, w.l, false)
+				err = keepSecond(tx, w.track, w.l.TS, w.l, 0)
 			} else {
 				_, err = tx.Exec(`INSERT INTO heard_as(track_id,ts,sent) VALUES(?,?,?)`, w.track, w.l.TS, w.sent)
 			}
@@ -1141,7 +1241,7 @@ func sortHeard(tx *sql.Tx, grp int64) (images []string, err error) {
 		}
 		if h.second { // after the others: it does not count again when what it was hidden behind is the same thing
 			l.TS, l.Client = h.at, h.client
-			if _, _, err := storeListen(tx, l, max(h.at-h.ts, h.ts-h.at), h.near); err != nil {
+			if _, _, err := storeListen(tx, l, h.window, h.window > 0); err != nil {
 				return nil, err
 			}
 			continue

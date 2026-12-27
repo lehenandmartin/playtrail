@@ -119,7 +119,7 @@ func (lastfm) Hint() string {
 }
 
 func (lastfm) Parse(r io.Reader, emit func(store.Listen) error, _ func(string)) error {
-	br := bufio.NewReaderSize(io.LimitReader(r, 512<<20), 1<<20)
+	br := bufio.NewReaderSize(r, 1<<20)
 	first, err := peekJSON(br)
 	if err != nil {
 		return errChoose("This file is empty")
@@ -329,7 +329,7 @@ type malojaScrobble struct {
 }
 
 func (maloja) Parse(r io.Reader, emit func(store.Listen) error, _ func(string)) error {
-	br := bufio.NewReaderSize(io.LimitReader(r, 512<<20), 1<<20)
+	br := bufio.NewReaderSize(r, 1<<20)
 	first, err := peekJSON(br)
 	if err != nil || first != '{' {
 		return errFormat("expected a JSON object")

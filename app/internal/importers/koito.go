@@ -92,7 +92,7 @@ func (k koitoListen) listen() store.Listen {
 }
 
 func (koito) Parse(r io.Reader, emit func(store.Listen) error, _ func(string)) error {
-	br := bufio.NewReaderSize(io.LimitReader(r, 512<<20), 1<<20)
+	br := bufio.NewReaderSize(r, 1<<20)
 	if first, err := peekJSON(br); err != nil || first != '{' {
 		return errFormat("expected a JSON object")
 	}

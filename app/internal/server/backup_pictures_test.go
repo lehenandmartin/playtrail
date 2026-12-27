@@ -32,7 +32,7 @@ func TestSafetyCopyKeepsItsPictures(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(copies[0]+picturesOf, was[:2], was)); err != nil {
 		t.Fatal("the picture of before the restore is gone:", err)
 	}
-	if left, _ := filepath.Glob(filepath.Join(e.dir, "images.prev-*")); len(left) > 0 {
+	if left, _ := filepath.Glob(filepath.Join(e.dir, beforeImages+"*")); len(left) > 0 {
 		t.Fatal("left behind:", left)
 	}
 	e.srv.tidyCopies(time.Now().Add(keepFor + time.Hour))

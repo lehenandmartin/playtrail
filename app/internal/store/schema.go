@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS heard_as (
   FOREIGN KEY (track_id, ts) REFERENCES listens(track_id, ts) ON DELETE CASCADE ON UPDATE CASCADE) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS heard_too (
   track_id INTEGER NOT NULL, ts INTEGER NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL, near INTEGER NOT NULL, client TEXT NOT NULL, sent TEXT NOT NULL,
-  PRIMARY KEY (track_id, ts, name),
+  PRIMARY KEY (track_id, ts, name, at),
   FOREIGN KEY (track_id, ts) REFERENCES listens(track_id, ts) ON DELETE CASCADE ON UPDATE CASCADE) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS later_credits (kind TEXT NOT NULL, item_id INTEGER NOT NULL, artist_id INTEGER NOT NULL, PRIMARY KEY (kind, item_id, artist_id)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS not_dupes (kind TEXT NOT NULL, a INTEGER NOT NULL, b INTEGER NOT NULL, PRIMARY KEY (kind, a, b)) WITHOUT ROWID;
@@ -129,7 +129,31 @@ func Open(path string) (*Store, error) {
 			return nil, fmt.Errorf("migrate %s: %w", table, err)
 		}
 	}
+	if err := widenHeardToo(db); err != nil {
+		return nil, fmt.Errorf("migrate heard_too: %w", err)
+	}
 	return &Store{DB: db}, nil
+}
+
+// widenHeardToo: test builds of 0.6.0-beta.6 kept one listen per name there, not one per name and time.
+func widenHeardToo(db *sql.DB) error {
+	var made string
+	const narrow = "PRIMARY KEY (track_id, ts, name),"
+	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type='table' AND name='heard_too'`).Scan(&made); err != nil || !strings.Contains(made, narrow) {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{`ALTER TABLE heard_too RENAME TO heard_too_narrow`, strings.Replace(made, narrow, "PRIMARY KEY (track_id, ts, name, at),", 1),
+		`INSERT INTO heard_too SELECT * FROM heard_too_narrow`, `UPDATE heard_too SET near=120 WHERE near=1`, `DROP TABLE heard_too_narrow`} {
+		if _, err := tx.Exec(q); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // newColumns came later than the table they are in: an older database gets them when it opens.

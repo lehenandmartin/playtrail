@@ -13,11 +13,11 @@ import (
 )
 
 type previewed struct {
-	Files, Added, Skipped, Artists, Tracks int
-	Left                                   map[string]int
-	First, Last                            int64
-	Examples                               []struct{ Artist, Title, Album string }
-	Error                                  string
+	Files, Added, Skipped, Kept, Artists, Tracks int
+	Left                                         map[string]int
+	First, Last                                  int64
+	Examples                                     []struct{ Artist, Title, Album string }
+	Error                                        string
 }
 
 func preview(t *testing.T, e *tenv, source, data string, code int) (p previewed) {

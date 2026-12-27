@@ -399,10 +399,7 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
 	}
 	s.RestoreMu.Lock()
 	defer s.RestoreMu.Unlock()
-	if s.Art != nil {
-		defer s.Art.Replacing()()
-	}
-	n, err := s.applyBackup(r.Context(), zpath, tmp)
+	n, err := s.replaceWith(r.Context(), zpath, tmp)
 	if err != nil {
 		code := 500
 		if errors.Is(err, errBackup) {
@@ -411,8 +408,27 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, code, err.Error())
 		return
 	}
+	missing := 0 // pictures the backup names but does not have: they are looked for again
+	if s.Art != nil {
+		missing = s.Art.RepairBroken()
+	}
 	s.Changed()
-	jsonOK(w, map[string]any{"ok": true, "listens": n})
+	jsonOK(w, map[string]any{"ok": true, "listens": n, "missing": missing})
+}
+
+// replaceWith puts a backup in place of what is here, while no picture is being looked for.
+func (s *Server) replaceWith(ctx context.Context, zpath, tmp string) (int, error) {
+	if s.Art != nil {
+		defer s.Art.Replacing()()
+	}
+	n, err := s.applyBackup(ctx, zpath, tmp)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.St.KeepCovers(); err != nil { // an older backup does not say which covers someone chose
+		s.Log.Error("keeping the covers failed", "err", err)
+	}
+	return n, nil
 }
 
 // backupRefused answers when a backup with a password cannot be opened; need tells the page to ask for the password.
@@ -464,7 +480,7 @@ func (s *Server) applyBackup(ctx context.Context, zpath, tmp string) (int, error
 	if _, err := os.Stat(dbPath); err != nil || !hasManifest {
 		return 0, errBackup
 	}
-	staging := filepath.Join(s.Cfg.DataDir, "images.staging-"+randToken(4))
+	staging := filepath.Join(s.Cfg.DataDir, stagedImages+randToken(4))
 	if err := os.MkdirAll(staging, 0o755); err != nil {
 		return 0, err
 	}
@@ -500,16 +516,22 @@ func (s *Server) applyBackup(ctx context.Context, zpath, tmp string) (int, error
 	if conn.QueryRowContext(ctx, `SELECT count(*) FROM r.sqlite_master WHERE type='view' OR sql LIKE 'CREATE VIRTUAL%'`).Scan(&views) != nil || views > 0 {
 		return 0, errBackup
 	}
+	if err := s.finishRestore(); err != nil { // an earlier one can have left its pictures behind
+		return 0, err
+	}
 	// safety copy of the current state, kept in the data folder. Older ones only go once this backup turned out to be good
 	saved, err := s.saveCopy("restore")
 	if err != nil {
 		return 0, fmt.Errorf("creating the safety copy failed: %w", err)
 	}
 	imagesDir := filepath.Join(s.Cfg.DataDir, "images")
-	prevImages := filepath.Join(s.Cfg.DataDir, "images.prev-"+randToken(4))
+	prevImages := filepath.Join(s.Cfg.DataDir, beforeImages+randToken(4))
 	hadImages, swapped := false, false
 	// the folders change places while the database can still go back, so both are the new ones or both the old ones
-	n, err := replaceAll(ctx, conn, func() error {
+	n, err := replaceAll(ctx, conn, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO main.settings(k,v) VALUES(?,?)`, restoring, filepath.Base(prevImages)+" "+filepath.Base(saved)); err != nil {
+			return err
+		}
 		if err := rename(imagesDir, prevImages); err == nil {
 			hadImages = true
 		} else if !os.IsNotExist(err) {
@@ -536,7 +558,11 @@ func (s *Server) applyBackup(ctx context.Context, zpath, tmp string) (int, error
 	if hadImages { // the safety copy needs its pictures too; it goes away together with them
 		if err := os.Rename(prevImages, saved+picturesOf); err != nil {
 			s.Log.Error("keeping the pictures of the safety copy failed", "err", err, "folder", prevImages)
+			return n, nil // the next start tries again
 		}
+	}
+	if err := s.St.DeleteSetting(restoring); err != nil {
+		s.Log.Error("finishing the restore failed", "err", err)
 	}
 	s.tidyCopies(time.Now())
 	return n, nil
@@ -546,11 +572,16 @@ func (s *Server) applyBackup(ctx context.Context, zpath, tmp string) (int, error
 var rename = os.Rename
 
 // replaceAll puts the data of the attached backup in place of what is here. last runs right before it becomes final.
-func replaceAll(ctx context.Context, conn *sql.Conn, last func() error) (int, error) {
+func replaceAll(ctx context.Context, conn *sql.Conn, last func(*sql.Tx) error) (int, error) {
 	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys=OFF`); err != nil {
 		return 0, err
 	}
 	defer conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA foreign_keys=ON`)
+	// the pictures move right after this: by then it has to be on the disk, also when the power goes out
+	if _, err := conn.ExecContext(ctx, `PRAGMA synchronous=FULL`); err != nil {
+		return 0, err
+	}
+	defer conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA synchronous=NORMAL`)
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -624,7 +655,7 @@ func replaceAll(ctx context.Context, conn *sql.Conn, last func() error) (int, er
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM main.listens`).Scan(&n); err != nil {
 		return 0, err
 	}
-	if err := last(); err != nil {
+	if err := last(tx); err != nil {
 		return 0, err
 	}
 	return n, tx.Commit()

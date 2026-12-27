@@ -89,7 +89,8 @@ func (s *Store) FirstArtist(l Listen) (id int64, name string, ok bool) {
 	return id, names[0], ok
 }
 
-func findOrCreateAlbum(q execer, title, mbid string, artistID int64, added *[]credit) (int64, error) {
+// findOrCreateAlbum: after a merge an artist can have two albums with this title; the one that has the track goes first.
+func findOrCreateAlbum(q execer, title, mbid, track string, artistID int64, added *[]credit) (int64, error) {
 	if mbid != "" {
 		var id int64
 		if q.QueryRow(`SELECT id FROM albums WHERE mbid=?`, mbid).Scan(&id) == nil {
@@ -98,7 +99,8 @@ func findOrCreateAlbum(q execer, title, mbid string, artistID int64, added *[]cr
 	}
 	var id int64
 	err := q.QueryRow(`SELECT a.item_id FROM aliases a JOIN album_artists aa ON aa.album_id=a.item_id
-		WHERE a.kind='album' AND a.key=? AND aa.artist_id=? LIMIT 1`, Key(title), artistID).Scan(&id)
+		WHERE a.kind='album' AND a.key=? AND aa.artist_id=?
+		ORDER BY EXISTS (SELECT 1 FROM tracks t JOIN aliases k ON k.kind='track' AND k.key=? AND k.item_id=t.id WHERE t.album_id=a.item_id) DESC, a.item_id LIMIT 1`, Key(title), artistID, Key(track)).Scan(&id)
 	if err == nil {
 		if mbid != "" {
 			_, _ = q.Exec(`UPDATE albums SET mbid=? WHERE id=? AND mbid IS NULL`, mbid, id)
@@ -176,6 +178,13 @@ func hasAlbum(q execer, album, track string, artistID int64) (ok bool) {
 	return ok
 }
 
+// hasTrack: the artist has this track, on this album when one was sent.
+func hasTrack(q execer, album, track string, artistID int64) (ok bool) {
+	_ = q.QueryRow(`SELECT EXISTS (SELECT 1 FROM tracks t JOIN track_artists ta ON ta.track_id=t.id WHERE `+titled+` AND ta.artist_id=?2
+		AND (?4='' OR EXISTS (SELECT 1 FROM aliases WHERE kind='album' AND key=?5 AND item_id=t.album_id)))`, track, artistID, Key(track), strings.TrimSpace(album), Key(album)).Scan(&ok)
+	return ok
+}
+
 // ErrInvalid is returned for scrobbles missing mandatory fields.
 var ErrInvalid = errors.New("listen needs artist, track and timestamp")
 
@@ -186,7 +195,11 @@ const bestVersion = `(SELECT coalesce(image,'')='' FROM albums WHERE id=t.album_
 
 func resolve(tx *sql.Tx, l Listen) (int64, error) {
 	var whole int64
+	sent := l
 	l.Artists, l.ArtistMBIDs, whole = splitCredit(tx, l)
+	if whole > 0 && len(sent.Artists) == 1 && hasTrack(tx, l.Album, l.Track, whole) { // stored under "A, B" as one artist: it is that track, not a new one
+		l.Artists, l.ArtistMBIDs, whole = sent.Artists, nil, 0
+	}
 	ids := make([]int64, 0, len(l.Artists))
 	for i, name := range l.Artists {
 		mbid := ""
@@ -215,7 +228,7 @@ func resolve(tx *sql.Tx, l Listen) (int64, error) {
 		}
 	}
 	var added []credit
-	albumID, err := findOrCreateAlbum(tx, album, l.AlbumMBID, owner, &added)
+	albumID, err := findOrCreateAlbum(tx, album, l.AlbumMBID, l.Track, owner, &added)
 	if err != nil {
 		return 0, err
 	}
@@ -273,7 +286,7 @@ func storeListen(tx *sql.Tx, l Listen, window int64, near bool) (added bool, tra
 			return false, 0, err
 		}
 		if track > 0 {
-			return false, 0, keepSecond(tx, track, ts, l, true)
+			return false, 0, keepSecond(tx, track, ts, l, window)
 		}
 	}
 	if trackID, err = resolve(tx, l); err != nil {
@@ -284,7 +297,7 @@ func storeListen(tx *sql.Tx, l Listen, window int64, near bool) (added bool, tra
 		return false, 0, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return false, trackID, keepSecond(tx, trackID, l.TS, l, false)
+		return false, trackID, keepSecond(tx, trackID, l.TS, l, 0)
 	}
 	return true, trackID, keepHeard(tx, trackID, l)
 }
@@ -373,7 +386,7 @@ func cleanArtists(names, mbids []string) ([]string, []string) {
 
 // nearDuplicate finds the listen closest in time of the same folded title by an existing/lead artist, within `window`
 // seconds and regardless of album spelling differences. Names from before a merge or another name count as well.
-// track is 0 when there is none.
+// "A & B" and only "A" are the same, "A & B" and "A & C" are not. track is 0 when there is none.
 func nearDuplicate(tx *sql.Tx, l Listen, window int64) (track, ts int64, err error) {
 	rows, err := tx.Query(`SELECT x.track_id, x.ts, t.title, a.name, a.id, EXISTS (SELECT 1 FROM aliases WHERE kind='track' AND key=?3 AND item_id=t.id) FROM listens x JOIN tracks t ON t.id=x.track_id
 		JOIN track_artists ta ON ta.track_id=t.id JOIN artists a ON a.id=ta.artist_id WHERE x.ts BETWEEN ?1 AND ?2
@@ -383,38 +396,84 @@ func nearDuplicate(tx *sql.Tx, l Listen, window int64) (track, ts int64, err err
 	}
 	defer rows.Close()
 	wantTitle := textnorm.Fold(l.Track)
-	type found struct{ track, ts, artist int64 }
+	type found struct {
+		track, ts int64
+		names     []string
+		artists   []int64
+	}
 	var by []found // the ones with this title
 	for rows.Next() {
 		var title, name string
-		var f found
+		var track, ts, artist int64
 		var known bool
-		if err := rows.Scan(&f.track, &f.ts, &title, &name, &f.artist, &known); err != nil {
+		if err := rows.Scan(&track, &ts, &title, &name, &artist, &known); err != nil {
 			return 0, 0, err
 		}
 		if !known && textnorm.Fold(title) != wantTitle {
 			continue
 		}
-		by = append(by, f)
-		gotFull := textnorm.Fold(name)
-		gotLead := textnorm.Fold(textnorm.LeadArtist(name))
-		for _, a := range l.Artists {
-			if gotFull == textnorm.Fold(a) || (gotLead != "" && gotLead == textnorm.Fold(textnorm.LeadArtist(a))) {
-				return f.track, f.ts, nil
-			}
+		if n := len(by); n == 0 || by[n-1].track != track || by[n-1].ts != ts {
+			by = append(by, found{track: track, ts: ts})
 		}
+		f := &by[len(by)-1]
+		f.names, f.artists = append(f.names, name), append(f.artists, artist)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil || len(by) == 0 {
 		return 0, 0, err
 	}
-	for _, a := range l.Artists {
-		if id, ok := findAlias(tx, "artist", a); ok {
-			if i := slices.IndexFunc(by, func(f found) bool { return f.artist == id }); i >= 0 {
-				return by[i].track, by[i].ts, nil
+	ids := make([]int64, len(l.Artists))
+	for i, a := range l.Artists {
+		ids[i], _ = findAlias(tx, "artist", a)
+	}
+	byAlias := -1
+	for i, f := range by {
+		if otherGuests(tx, l.Artists, f.names, f.artists) {
+			continue
+		}
+		for _, name := range f.names {
+			gotFull, gotLead := textnorm.Fold(name), textnorm.Fold(textnorm.LeadArtist(name))
+			for _, a := range l.Artists {
+				if gotFull == textnorm.Fold(a) || (gotLead != "" && gotLead == textnorm.Fold(textnorm.LeadArtist(a))) {
+					return f.track, f.ts, nil
+				}
 			}
 		}
+		if byAlias < 0 && slices.ContainsFunc(ids, func(id int64) bool { return id > 0 && slices.Contains(f.artists, id) }) {
+			byAlias = i
+		}
+	}
+	if byAlias >= 0 {
+		return by[byAlias].track, by[byAlias].ts, nil
 	}
 	return 0, 0, nil
+}
+
+// otherGuests: both credits name someone the other one does not, and share one artist at most: "A & B" and "A & C".
+func otherGuests(tx *sql.Tx, sent, stored []string, artists []int64) bool {
+	parts := func(names []string) map[string]string {
+		out := map[string]string{}
+		for _, n := range names {
+			for _, p := range textnorm.CreditParts(n) {
+				if k := artistKey(p); k != "" {
+					out[k] = p
+				}
+			}
+		}
+		return out
+	}
+	a, b := parts(sent), parts(stored)
+	if len(a) < 2 || len(b) < 2 {
+		return false
+	}
+	shared := 0
+	for k, name := range a {
+		if _, same := b[k]; same {
+			shared++
+		} else if id, ok := findAlias(tx, "artist", name); ok && slices.Contains(artists, id) { // another name of the same artist
+			shared++
+		}
+	}
+	return shared < 2
 }
 
 // PlayKey is the key PlaysBetween counts by: the title and the lead artist, without case or accents.
@@ -441,21 +500,30 @@ func (s *Store) PlayKeysNow(artist, track string) ([]string, error) {
 	return out, rows.Err()
 }
 
-// PlaysBetween counts the listens per PlayKey from `from` up to `to`. A listen counts once for each of its artists.
-func (s *Store) PlaysBetween(from, to int64) (map[string]int, error) {
-	rows, err := s.DB.Query(`SELECT t.title, a.name FROM listens x JOIN tracks t ON t.id=x.track_id
-		JOIN track_artists ta ON ta.track_id=t.id JOIN artists a ON a.id=ta.artist_id WHERE x.ts>=? AND x.ts<?`, from, to)
+// PlaysBetween gives the times of the listens per PlayKey from `from` up to `to`, in order. A listen is there once for
+// each of its artists.
+func (s *Store) PlaysBetween(from, to int64) (map[string][]int64, error) {
+	rows, err := s.DB.Query(`SELECT x.ts, t.title, a.name FROM listens x JOIN tracks t ON t.id=x.track_id
+		JOIN track_artists ta ON ta.track_id=t.id JOIN artists a ON a.id=ta.artist_id WHERE x.ts>=? AND x.ts<? ORDER BY x.ts`, from, to)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]int{}
+	out := map[string][]int64{}
 	for rows.Next() {
+		var ts int64
 		var title, name string
-		if err := rows.Scan(&title, &name); err != nil {
+		if err := rows.Scan(&ts, &title, &name); err != nil {
 			return nil, err
 		}
-		out[PlayKey(name, title)]++
+		k := PlayKey(name, title)
+		out[k] = append(out[k], ts)
 	}
 	return out, rows.Err()
+}
+
+// HeardToo counts the listens that do not count now, but come back when a merge is undone.
+func (s *Store) HeardToo() (n int, err error) {
+	err = s.DB.QueryRow(`SELECT count(*) FROM heard_too`).Scan(&n)
+	return n, err
 }

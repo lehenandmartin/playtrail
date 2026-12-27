@@ -217,8 +217,8 @@ export function openPictures({ all = false, done } = {}) {
         if (n < 0) return;
         undos.splice(n, 1);
         try {
-          await api('image/' + k, { method: 'POST', body: { undo: r.undo } });
-          if (box.isConnected) comeBack({ ...was, image: r.undo.image }, at); else done?.();
+          const back = await api('image/' + k, { method: 'POST', body: { undo: r.undo } });
+          if (box.isConnected) comeBack({ ...was, image: back.image }, at); else done?.();
         } catch (e) { if (!(e instanceof AuthError)) toast(e.message); }
       };
       undos.push(undo);
