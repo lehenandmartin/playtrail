@@ -16,30 +16,40 @@ export function wireDupes(why, onMerge) {
   if (!out || !find) return;
   let found = null;
   const fail = (e) => { if (!(e instanceof AuthError)) out.textContent = why(e); };
-  async function show() {
-    out.textContent = tr('Searching…');
-    found = await api('duplicates');
+  const idsOf = (el) => { const b = el.querySelector('[data-apart]'); return found[KINDS.find(([x]) => x === b.dataset.kind)[1]][b.dataset.apart].map((it) => it.id).join(); };
+  /** Looks again. quiet: after one group came or went, so the list stays where it is, with what was chosen in it. */
+  async function show(quiet) {
+    if (!quiet) out.textContent = tr('Searching…');
+    const next = await api('duplicates'), was = new Map(), tops = {};
+    if (quiet) {
+      out.querySelectorAll('.dup').forEach((el) => was.set(idsOf(el), [el.querySelector('[data-g]').checked, el.querySelector('[type=radio]:checked').value]));
+      out.querySelectorAll('[data-merge]').forEach((b) => { tops[b.dataset.merge] = b.parentElement.querySelector('.duplist').scrollTop; });
+    }
+    found = next;
     const parts = KINDS.filter(([, k]) => found[k].length);
     out.innerHTML = (parts.length ? html`${parts.map(([kind, k, label]) => html`<div class="sub"><h4>${tr(label)} <span class="muted">${fmtNum(found[k].length)}</span></h4>
       <p class="muted">${tr('Choose the name to keep; the rest is merged into it with all listens.')}</p>
       <div class="duplist">${found[k].map(group(kind))}</div><button class="btn" type="button" data-merge="${kind}">${tr('Merge selected')}</button></div>`)}`
       : html`<p style="margin-top:12px">${tr('No duplicate artists, albums or tracks found.')}</p>`).__raw
       + (found.hidden ? html`<p class="note">${tr(found.hidden === 1 ? '1 group is hidden because you said it is not the same.' : '{n} groups are hidden because you said they are not the same.', { n: fmtNum(found.hidden) })} <button class="linkbtn" type="button" data-again>${tr('Suggest them again')}</button></p>`.__raw : '');
+    if (!quiet) return;
+    out.querySelectorAll('.dup').forEach((el) => { const w = was.get(idsOf(el)); if (w) { el.querySelector(`[type=radio][value="${w[1]}"]`).checked = true; el.querySelector('[data-g]').checked = w[0]; } });
+    out.querySelectorAll('[data-merge]').forEach((b) => { b.parentElement.querySelector('.duplist').scrollTop = tops[b.dataset.merge] || 0; });
   }
   find.addEventListener('click', () => { find.disabled = true; show().catch(fail).finally(() => { find.disabled = false; }); });
   out.addEventListener('change', (e) => { if (e.target.type === 'radio') e.target.closest('.dup').querySelector('[data-g]').checked = true; }); // choosing a name means merging it
   out.addEventListener('click', async (e) => {
     const no = e.target.closest('[data-apart]');
-    if (e.target.closest('[data-again]')) { api('duplicates/apart', { method: 'POST', body: { reset: true } }).then(show).catch(fail); return; }
+    if (e.target.closest('[data-again]')) { api('duplicates/apart', { method: 'POST', body: { reset: true } }).then(() => show(true)).catch(fail); return; }
     if (no) {
       const { kind, apart: i } = no.dataset, ids = found[KINDS.find(([x]) => x === kind)[1]][i].map((it) => it.id), say = (undo) => api('duplicates/apart', { method: 'POST', body: { kind, ids, undo } });
       no.disabled = true;
       try {
         await say(false);
-        const next = no.closest('.dup').nextElementSibling || no.closest('.dup').previousElementSibling;
-        no.closest('.dup').remove(); // in place: the rest of the list stays where it is
-        if (next) next.querySelector('[data-apart]').focus({ preventScroll: true }); else await show();
-        toast(tr('Will not be suggested again'), { action: [tr('Undo'), () => say(true).then(show).catch(fail)] });
+        await show(true);
+        const left = out.querySelectorAll(`[data-apart][data-kind="${kind}"]`);
+        (left[Math.min(i, left.length - 1)] || find).focus({ preventScroll: true }); // the one that took its place
+        toast(tr('Will not be suggested again'), { action: [tr('Undo'), () => say(true).then(() => show(true)).catch(fail)] });
       } catch (err) { no.disabled = false; fail(err); }
       return;
     }
