@@ -39,7 +39,7 @@ type applePlay struct {
 	secs          int
 }
 
-func (appleMusic) Parse(r io.Reader, emit func(store.Listen) error) error {
+func (appleMusic) Parse(r io.Reader, emit func(store.Listen) error, leave func(why string)) error {
 	br := bufio.NewReaderSize(r, 1<<20)
 	if b, _ := br.Peek(2); string(b) == "PK" {
 		return errChoose("This is a ZIP. Unpack it and choose \"Apple Music - Play History Daily Tracks.csv\"")
@@ -76,11 +76,17 @@ func (appleMusic) Parse(r io.Reader, emit func(store.Listen) error) error {
 			return errFormat(err.Error())
 		}
 		if m := get(row, "media type"); m != "" && !strings.EqualFold(m, "AUDIO") {
-			continue // music videos
+			leave(NoMusic)
+			continue
 		}
 		count, _ := strconv.ParseInt(get(row, "play count"), 10, 64)
 		ms, _ := strconv.ParseInt(get(row, "play duration milliseconds"), 10, 64)
-		if count < 1 || ms > appleDayMS || ms/count < appleMinPlay {
+		if ms > appleDayMS {
+			leave(Incomplete)
+			continue
+		}
+		if count < 1 || ms/count < appleMinPlay { // Apple counts no play for what was skipped
+			leave(TooShort)
 			continue
 		}
 		// "Artist - Title"; a title can hold " - " too, so the first one counts
@@ -88,9 +94,7 @@ func (appleMusic) Parse(r io.Reader, emit func(store.Listen) error) error {
 		artist, track = strings.TrimSpace(artist), strings.TrimSpace(track)
 		day, err := time.Parse("20060102", strings.ReplaceAll(get(row, "date played"), "-", ""))
 		if err != nil || artist == "" || track == "" {
-			if err := emit(store.Listen{}); err != nil { // counts as incomplete
-				return err
-			}
+			leave(Incomplete)
 			continue
 		}
 		hours := appleHours(get(row, "hours"))

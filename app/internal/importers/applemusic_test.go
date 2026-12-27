@@ -23,7 +23,7 @@ func TestAppleMusicTimesAndFilters(t *testing.T) {
 		appleRow("AUDIO", "20231114", "15", "200000", "0", "Band - Not counted") +
 		appleRow("VIDEO", "20231114", "15", "200000", "1", "Band - Clip") +
 		appleRow("AUDIO", "20231113", "", "200000", "1", "Band - Earlier")
-	if err := (appleMusic{}).Parse(strings.NewReader(data), func(l store.Listen) error { got = append(got, l); return nil }); err != nil {
+	if err := (appleMusic{}).Parse(strings.NewReader(data), func(l store.Listen) error { got = append(got, l); return nil }, func(string) {}); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"13 12:00:00 Band|Earlier", "14 15:00:00 Band|Tune - Live", "14 15:03:20 Band|Tune - Live", "14 15:06:40 Other|Song", "14 21:00:00 Band|Tune - Live"}
@@ -85,7 +85,7 @@ func TestAppleMusicOnlyAddsWhatIsMissing(t *testing.T) {
 func TestAppleMusicBadRowsAndFiles(t *testing.T) {
 	st := newStore(t)
 	bad := appleHead + appleRow("AUDIO", "20231114", "15", "200000", "1", "No artist here") + appleRow("AUDIO", "yesterday", "15", "200000", "1", "Band - Tune")
-	if s := run(t, st, "applemusic", bad); s.Added != 0 || s.Invalid != 2 {
+	if s := run(t, st, "applemusic", bad); s.Added != 0 || s.Left[Incomplete] != 2 {
 		t.Fatalf("%+v", s)
 	}
 	for name, c := range map[string][2]string{
@@ -95,7 +95,7 @@ func TestAppleMusicBadRowsAndFiles(t *testing.T) {
 		"recent":   {"\"Last Modified\",\"Track Description\",\"Track Reference\",\"Total plays\"\n", "another list from Apple"},
 		"other":    {"a,b\n1,2\n", "track description"},
 	} {
-		if _, err := Run(st, appleMusic{}, strings.NewReader(c[0])); err == nil || !strings.Contains(err.Error(), c[1]) {
+		if _, err := Run(st, appleMusic{}, strings.NewReader(c[0]), nil); err == nil || !strings.Contains(err.Error(), c[1]) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

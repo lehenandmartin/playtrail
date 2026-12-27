@@ -241,3 +241,9 @@ h2.grp{font-family:var(--display);font-size:22px;font-weight:650;letter-spacing:
 .sec p.err{color:var(--accent-text)} .dup>div{flex:1} #splitout .duplist{margin-top:18px} .dup .splitrow{display:flex;align-items:flex-start;gap:12px;overflow-wrap:anywhere} .splitrow .av{width:40px;flex:none} .splitrow b{font-weight:600} .splitrow>div{min-width:0} .dupno,.linkbtn{border:0;background:none;padding:0;font:500 13.5px var(--text-f);color:var(--text-2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line);cursor:pointer} .dupno{flex:none;min-height:36px;padding:0 4px}
 @media (hover:hover){:is(.dupno,.linkbtn):hover{color:var(--text)}} @media (max-width:600px){.dup{flex-wrap:wrap}.dup>div{flex:1 1 calc(100% - 44px)}.dupno{margin-left:32px}}
 #merged .e-find{max-width:320px;margin-bottom:6px}
+/* What an import would bring in, before it does */
+#imp,#impout{scroll-margin:84px 0 110px} .implook{margin-top:16px;padding-top:16px;border-top:.5px solid var(--line);color:var(--text)} .implook h4{margin:0 0 10px;font:600 20px/1.25 var(--text-f);outline:none}
+.implook dl{margin:0;font-size:14px} .implook dl>div{display:grid;grid-template-columns:190px minmax(0,1fr);gap:4px 16px;padding:7px 0} .implook dt{color:var(--text-2)} .implook dd{margin:0;font-variant-numeric:tabular-nums}
+.implook ul{list-style:none;margin:0;padding:0} .implook dd ul{margin-top:3px;font-size:13px;color:var(--text-2)}
+.impfirst.impfirst{margin:8px 0 16px} .impfirst li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1px 14px;padding:8px 0;border-top:.5px solid var(--line);font-size:14px;overflow-wrap:anywhere} .impfirst b{font-weight:600} .impfirst span{grid-row:2;font-size:13px;color:var(--text-2)} .impfirst time{font-size:13px;color:var(--text-2);white-space:nowrap}
+@media (max-width:560px){.implook dl>div{grid-template-columns:minmax(0,1fr)}}

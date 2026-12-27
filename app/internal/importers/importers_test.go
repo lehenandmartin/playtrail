@@ -22,7 +22,7 @@ func run(t *testing.T, st *store.Store, id, data string) Summary {
 	if !ok {
 		t.Fatalf("importer %s is missing", id)
 	}
-	sum, err := Run(st, imp, strings.NewReader(data))
+	sum, err := Run(st, imp, strings.NewReader(data), nil)
 	if err != nil {
 		t.Fatalf("%s: %v", id, err)
 	}
@@ -72,7 +72,7 @@ func TestSpotifySkipsShortPlays(t *testing.T) {
 
 func TestBadFormatGivesError(t *testing.T) {
 	imp, _ := Get("spotify")
-	if _, err := Run(newStore(t), imp, strings.NewReader("not json")); err == nil {
+	if _, err := Run(newStore(t), imp, strings.NewReader("not json"), nil); err == nil {
 		t.Fatal("want an error")
 	}
 }
@@ -137,7 +137,7 @@ const koitoExport = `{
 func TestKoitoExport(t *testing.T) {
 	var got []store.Listen
 	imp, _ := Get("koito")
-	if err := imp.Parse(strings.NewReader(koitoExport), func(l store.Listen) error { got = append(got, l); return nil }); err != nil {
+	if err := imp.Parse(strings.NewReader(koitoExport), func(l store.Listen) error { got = append(got, l); return nil }, func(string) {}); err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 2 {
@@ -160,7 +160,7 @@ func TestKoitoExport(t *testing.T) {
 	if s := run(t, st, "koito", koitoExport); s.Added != 0 {
 		t.Fatalf("a second import must add nothing: %+v", s)
 	}
-	if _, err := Run(st, imp, strings.NewReader(`{"scrobbles":[]}`)); err == nil {
+	if _, err := Run(st, imp, strings.NewReader(`{"scrobbles":[]}`), nil); err == nil {
 		t.Error("a Maloja file must not pass as a Koito export")
 	}
 }
@@ -172,7 +172,7 @@ func TestListenBrainzImportSplitsByIDs(t *testing.T) {
 	}
 	defer st.Close()
 	imp, _ := Get("listenbrainz")
-	if _, err := Run(st, imp, strings.NewReader(`[{"listened_at":1700000000,"track_metadata":{"artist_name":"North & South","track_name":"Tune","release_name":"Record","additional_info":{"artist_mbids":["n","s"]}}}]`)); err != nil {
+	if _, err := Run(st, imp, strings.NewReader(`[{"listened_at":1700000000,"track_metadata":{"artist_name":"North & South","track_name":"Tune","release_name":"Record","additional_info":{"artist_mbids":["n","s"]}}}]`), nil); err != nil {
 		t.Fatal(err)
 	}
 	var n int

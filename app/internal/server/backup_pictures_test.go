@@ -119,7 +119,7 @@ func TestListenBrainzImportKeepsNamedArtists(t *testing.T) {
 		}
 	}
 	im, _ := importers.Get("listenbrainz")
-	if _, err := importers.Run(e.st, im, bytes.NewBufferString(`[{"listened_at":1700000000,"track_metadata":{"artist_name":"Sol, Nova, Guest","track_name":"Night","release_name":"Night","additional_info":{"artist_names":["Sol, Nova","Guest"]}}}]`)); err != nil {
+	if _, err := importers.Run(e.st, im, bytes.NewBufferString(`[{"listened_at":1700000000,"track_metadata":{"artist_name":"Sol, Nova, Guest","track_name":"Night","release_name":"Night","additional_info":{"artist_names":["Sol, Nova","Guest"]}}}]`), nil); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := e.st.Recent(1, 0, 0)

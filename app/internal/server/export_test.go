@@ -60,7 +60,7 @@ func TestOpenExport(t *testing.T) {
 	}
 	defer st.Close()
 	imp, _ := importers.Get("listenbrainz")
-	if sum, err := importers.Run(st, imp, strings.NewReader(js)); err != nil || sum.Added != 3 {
+	if sum, err := importers.Run(st, imp, strings.NewReader(js), nil); err != nil || sum.Added != 3 {
 		t.Fatalf("import: %+v %v", sum, err)
 	}
 	want, got := all(e.st), all(st)

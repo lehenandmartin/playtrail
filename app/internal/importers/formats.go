@@ -61,7 +61,7 @@ type lbRow struct {
 	} `json:"track_metadata"`
 }
 
-func (listenbrainz) Parse(r io.Reader, emit func(store.Listen) error) error {
+func (listenbrainz) Parse(r io.Reader, emit func(store.Listen) error, _ func(string)) error {
 	br := bufio.NewReaderSize(r, 1<<20)
 	dec := json.NewDecoder(br)
 	handle := func(row lbRow) error {
@@ -118,7 +118,7 @@ func (lastfm) Hint() string {
 	return "CSV or JSON export of your scrobbles (e.g. from lastfm.ghan.nl or benjaminbenben.com/lastfm-to-csv)"
 }
 
-func (lastfm) Parse(r io.Reader, emit func(store.Listen) error) error {
+func (lastfm) Parse(r io.Reader, emit func(store.Listen) error, _ func(string)) error {
 	br := bufio.NewReaderSize(io.LimitReader(r, 512<<20), 1<<20)
 	first, err := peekJSON(br)
 	if err != nil {
@@ -328,7 +328,7 @@ type malojaScrobble struct {
 	Origin   string `json:"origin"`
 }
 
-func (maloja) Parse(r io.Reader, emit func(store.Listen) error) error {
+func (maloja) Parse(r io.Reader, emit func(store.Listen) error, _ func(string)) error {
 	br := bufio.NewReaderSize(io.LimitReader(r, 512<<20), 1<<20)
 	first, err := peekJSON(br)
 	if err != nil || first != '{' {
@@ -380,7 +380,7 @@ func (tidal) ID() string   { return "tidal" }
 func (tidal) Name() string { return "Tidal" }
 func (tidal) Hint() string { return "streaming.csv from your Tidal data download" }
 
-func (tidal) Parse(r io.Reader, emit func(store.Listen) error) error {
+func (tidal) Parse(r io.Reader, emit func(store.Listen) error, leave func(why string)) error {
 	cr, idx, err := csvWithHead(r)
 	if err != nil {
 		return err
@@ -405,10 +405,12 @@ func (tidal) Parse(r io.Reader, emit func(store.Listen) error) error {
 			return errFormat(err.Error())
 		}
 		if pt := get(row, "product_type"); pt != "" && pt != "TRACK" {
+			leave(NoMusic)
 			continue
 		}
 		t, err := time.Parse(time.RFC3339, get(row, "entry_date"))
 		if err != nil {
+			leave(Incomplete)
 			continue
 		}
 		ms, _ := strconv.ParseFloat(get(row, "stream_duration_ms"), 64)

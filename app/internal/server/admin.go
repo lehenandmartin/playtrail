@@ -43,6 +43,7 @@ func (s *Server) routesAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/importers", s.requireLogin(s.listImporters, false))
 	mux.HandleFunc("GET /api/v1/update", s.requireLogin(s.adminOnly(s.handleUpdate), false))
 	w("POST /api/v1/import/{source}", s.runImport)
+	w("POST /api/v1/import/{source}/preview", s.previewImport)
 	w("POST /api/v1/export", s.exportAll)
 	w("POST /api/v1/export/listens", s.exportListens)
 	w("POST /api/v1/restore", s.restore)
@@ -144,60 +145,6 @@ func (s *Server) listImporters(w http.ResponseWriter, r *http.Request) {
 		out = append(out, map[string]string{"id": i.ID(), "name": i.Name(), "hint": i.Hint()})
 	}
 	jsonOK(w, out)
-}
-
-func (s *Server) runImport(w http.ResponseWriter, r *http.Request) {
-	imp, ok := importers.Get(r.PathValue("source"))
-	if !ok {
-		jsonErr(w, 404, "Unknown source")
-		return
-	}
-	s.RestoreMu.RLock() // a restore must not swap the data while an import is writing
-	defer s.RestoreMu.RUnlock()
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<30)
-	mr, err := r.MultipartReader()
-	if err != nil {
-		jsonErr(w, 400, "Send the file as a form upload")
-		return
-	}
-	var total importers.Summary
-	files := 0
-	for {
-		part, err := mr.NextPart()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			jsonErr(w, 400, "Upload failed")
-			return
-		}
-		if part.FileName() == "" {
-			continue
-		}
-		files++
-		sum, err := importers.Run(s.St, imp, part)
-		total.Read, total.Added, total.Skipped, total.Invalid = total.Read+sum.Read, total.Added+sum.Added, total.Skipped+sum.Skipped, total.Invalid+sum.Invalid
-		if err != nil {
-			s.Changed()
-			s.Log.Warn("import stopped", "source", imp.ID(), "added", total.Added, "err", err)
-			say, wrong, tooBig := "Importing stopped halfway. Try again: what is already in is skipped", new(importers.FormatError), new(http.MaxBytesError)
-			if errors.As(err, &wrong) {
-				say = wrong.Say
-			} else if errors.As(err, &tooBig) {
-				say = "These files are too large to import in one go. Choose fewer at a time"
-			}
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(422)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": say, "code": 422, "file": part.FileName(), "added": total.Added})
-			return
-		}
-	}
-	if files == 0 {
-		jsonErr(w, 400, "No file received")
-		return
-	}
-	s.Changed()
-	jsonOK(w, map[string]any{"files": files, "read": total.Read, "added": total.Added, "skipped": total.Skipped, "invalid": total.Invalid})
 }
 
 // ---- backup & restore ----

@@ -40,6 +40,7 @@ type Server struct {
 	Players    *players.Resolver
 	Art        *artwork.Fetcher // set by serve; nil disables picture editing
 	RestoreMu  sync.RWMutex
+	previewMu  sync.Mutex // see previewImport
 	loginLimit *limiter
 	hub        *Hub // everyone's servers; nil in single-server tests
 	ver        atomic.Int64

@@ -4,6 +4,7 @@ import { SCHEMES, PALETTES, STYLES, style, setStyle, scheme, palette, setScheme,
 import { AMBIENTS, ambient, setAmbientPref } from './ambient.js';
 import { dupesCard, wireDupes } from './dupes.js';
 import { splitsCard, wireSplits } from './splits.js';
+import { wireImport } from './importing.js';
 import { openPictures } from './pictures.js';
 import { mergeList } from './merge.js';
 import { usersCard, wireUsers } from './users.js';
@@ -166,8 +167,8 @@ export async function settingsPage() {
       <p class="note">${tr('Runs in the background. "Check covers" looks for better covers for singles.')}</p>`)}
       ${card('apps-card', 'App names', 'Show an app under another name, for example history from Last.fm as Tidal. Only how it looks changes; your listens stay the same.', html`${apps.failed ? bad('Apps', apps.failed) : apps.length ? html`<div id="appnames">${apps.map(appRow)}</div>` : html`<p class="empty">${tr('No apps in your history yet.')}</p>`}`, apps.failed ? 'Not working' : plural(apps.length, 'app', 'apps'), { note: tr('Show an app under another name'), alarm: Boolean(apps.failed) })}`)}
     ${stack('import', html`${winHead('import')}
-      ${card('imp-card', 'Import', 'Bring in your history from another service. Listens already in Playtrail are skipped.', imp.length ? html`<form id="imp"><div class="inline">${picker('name="source"', tr('Source'), imp.map((i) => [i.id, i.name]))}
-        ${filePick('multiple', 'Choose files')}<button class="btn" type="submit">${ic('inbox')}${tr('Import')}</button></div>
+      ${card('imp-card', 'Import', 'Bring in your history from another service. You first see what is in it; listens already in Playtrail are skipped.', imp.length ? html`<form id="imp"><div class="inline">${picker('name="source"', tr('Source'), imp.map((i) => [i.id, i.name]))}
+        ${filePick('multiple', 'Choose files')}<button class="btn" type="submit">${ic('search')}${tr('Preview')}</button></div>
         <p id="hint" class="note">${tr(imp[0].hint)}</p><p class="note droptip">${tr('You can also drop the files here.')}</p><div id="impout" class="muted" aria-live="polite"></div></form>` : bad('Import sources', importers.failed || tr('No sources found.')))}
       ${card('exp-card', 'Export', 'All your listens in an open format, for a spreadsheet, another app or simply to keep.', html`<form id="exp"><div class="inline">${picker('name="format"', tr('Format'), [['csv', tr('Table (CSV)')], ['json', 'ListenBrainz (JSON)']])}<button class="btn ghost" type="submit">${ic('download')}${tr('Download')}</button></div></form>`)}
       ${card('bk-card', 'Backup', 'One file with your listens, settings and pictures. Navidrome, API keys and the look of this browser, such as the theme, are left out.', html`
@@ -290,17 +291,7 @@ export async function settingsPage() {
       });
       $(`#${v.id}off`)?.addEventListener('click', (e) => act(e.currentTarget, async () => { await api('follow/' + v.path, { method: 'DELETE' }); refresh(); }));
     }
-    $('#imp')?.addEventListener('submit', (e) => {
-      e.preventDefault(); const f = e.target, out = $('#impout');
-      if (![...f.file.files].some((x) => x.size)) { out.textContent = ''; nudge(f.querySelector('[type=submit]'), f.file.files.length ? tr('This file is empty') : tr('Choose a file first')); return; }
-      const lock = (on) => f.querySelectorAll('select,input,button').forEach((x) => (x.disabled = on));
-      const body = new FormData(f), source = f.source.value; // read before lock(): disabled fields are left out of a form
-      lock(true); out.textContent = tr('Importing… keep this page open, this can take a while.');
-      api('import/' + source, { method: 'POST', body })
-        .then((r) => { out.textContent = tr('Done: {a} added, {b} already there, {c} skipped (incomplete).', { a: fmtNum(r.added), b: fmtNum(r.skipped), c: fmtNum(r.invalid) }); f.file.value = ''; f.file.dispatchEvent(new Event('change')); })
-        .catch((err) => { if (!(err instanceof AuthError)) out.innerHTML = html`<p class="err" role="alert">${err.file ? err.file + ': ' : ''}${why(err)}.${err.added ? ' ' + tr('Added before that: {n}.', { n: plural(err.added, 'listen', 'listens') }) : ''}</p>`.__raw; })
-        .finally(() => lock(false));
-    });
+    wireImport(why);
     $('#exp')?.addEventListener('submit', (e) => {
       e.preventDefault(); const format = e.target.format.value;
       act(e.target.querySelector('[type=submit]'), () => apiDownload('export/listens', 'playtrail-listens.' + format, { format }), tr('Downloaded'));

@@ -12,12 +12,20 @@ import (
 	"playtrail/internal/store"
 )
 
-// Importer parses one export format. Parse must call emit once per listen and stop at the first error.
+// Why a line of an export is no listen. An import tells how many there were of each.
+const (
+	TooShort   = "short"      // under 30 seconds
+	NoMusic    = "media"      // videos and podcasts
+	Incomplete = "incomplete" // no usable artist, title or date
+)
+
+// Importer parses one export format. Parse must call emit once per listen and stop at the first error,
+// and call leave for every line it leaves out itself.
 type Importer interface {
 	ID() string   // short key used in the API/UI, e.g. "spotify"
 	Name() string // label for the UI
 	Hint() string // one line: which file to upload
-	Parse(r io.Reader, emit func(store.Listen) error) error
+	Parse(r io.Reader, emit func(store.Listen) error, leave func(why string)) error
 }
 
 // perDay is for an export without exact times: Run then compares how often a track was played on a day (UTC)
@@ -43,14 +51,16 @@ func Get(id string) (Importer, bool) { i, ok := registry[id]; return i, ok }
 // Summary reports what an import did.
 type Summary struct {
 	Read, Added, Skipped, Invalid int
+	Left                          map[string]int // lines the importer left out, by reason
 }
 
 // Run feeds an export file into the store in transaction batches, skipping duplicates within 2 minutes
 // (or per day, see perDay; such an importer must emit its listens in order of time).
-func Run(st *store.Store, imp Importer, r io.Reader) (Summary, error) {
+// see, when set, gets every listen in the file that can be stored, also those that are already there.
+func Run(st *store.Store, imp Importer, r io.Reader, see func(store.Listen)) (Summary, error) {
 	const batchSize = 500
 	var (
-		sum   Summary
+		sum   = Summary{Left: map[string]int{}}
 		buf   = make([]store.Listen, 0, batchSize)
 		maxTS = time.Now().Unix() + 86400
 
@@ -80,6 +90,9 @@ func Run(st *store.Store, imp Importer, r io.Reader) (Summary, error) {
 		if l.Track == "" || len(l.Artists) == 0 || l.TS <= 0 || l.TS > maxTS {
 			sum.Invalid++
 			return nil
+		}
+		if see != nil {
+			see(l)
 		}
 		if window == 0 {
 			if d := l.TS / 86400; d != day {
@@ -113,7 +126,7 @@ func Run(st *store.Store, imp Importer, r io.Reader) (Summary, error) {
 			return flush()
 		}
 		return nil
-	})
+	}, func(why string) { sum.Left[why]++ })
 	if err != nil {
 		return sum, err
 	}

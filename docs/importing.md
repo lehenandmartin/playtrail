@@ -5,8 +5,9 @@ Bring in what you played before you had Playtrail. You can import files from Lis
 1. Get the file from the other service, as described [below](#get-your-file). Unpack it if it is a ZIP.
 2. In Playtrail, open **Settings → Import and backup** and select the source.
 3. Select **Choose files**. You can pick several files at once.
-4. Select **Import** and keep the page open. A long history can take a while.
-5. Open **History** and go to an older date to check the result.
+4. Select **Preview**. Playtrail shows how many listens are new, which period they cover, what is left out and why, and the first few tracks. Nothing is saved yet.
+5. Does it look right? Select **Import** and keep the page open. A long history can take a while.
+6. Open **History** and go to an older date to check the result.
 
 Playtrail skips listens it already has, so you can safely import the same file again, or a newer one later.
 
