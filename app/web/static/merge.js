@@ -51,7 +51,7 @@ export async function mergeInto(kind, a, b, go) {
 
 const KIND = { artist: 'Artist', album: 'Album', track: 'Track' };
 const when = (ts) => { const d = new Date(ts * 1000); return d.toLocaleDateString(LOC, { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
-const row = (m, brief) => html`<div class="mrow" data-merge="${m.id}">${m.kind === 'track' ? html`<span class="mnote">${ic('music')}</span>` : pic(m.kind, { id: m.fromId, name: m.name, image: m.image }, 128)}
+const row = (m, brief) => html`<div class="mrow" data-merge="${m.id}">${pic(m.kind, { id: m.fromId, name: m.name, image: m.image }, 128)}
   <div class="meta"><div class="t">${m.name}${brief && m.kind !== 'track' ? '' : html` <span class="muted">→ ${m.into}</span>`}</div><div class="s">${[brief && m.kind !== 'track' ? '' : tr(KIND[m.kind]), brief && m.kind === 'track' ? '' : m.sub, plural(m.plays, 'listen', 'listens'), m.albums ? plural(m.albums, 'album', 'albums') : '', when(m.at)].filter(Boolean).join(' · ')}</div>
   ${m.why ? html`<div class="s why">${m.first ? tr('First undo: {x}', { x: m.first }) : tr(m.why)}</div>` : ''}</div>
   <button class="btn ghost" type="button" data-undo ${m.why ? 'disabled' : ''} aria-label="${tr('Undo')}: ${m.name} → ${m.into}">${tr('Undo')}</button></div>`;

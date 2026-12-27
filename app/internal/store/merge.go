@@ -1015,7 +1015,7 @@ type MergeRow struct {
 	At     int64  `json:"at"`
 	Name   string `json:"name"`
 	Sub    string `json:"sub,omitempty"`
-	Image  string `json:"image,omitempty"`
+	Image  string `json:"image,omitempty"` // of a track: the cover of its album
 	FromID int64  `json:"fromId"`
 	Into   string `json:"into"`
 	IntoID int64  `json:"intoId"`
@@ -1027,7 +1027,8 @@ type MergeRow struct {
 
 // Merges lists what was merged, newest first. into limits it to what went into one item; for an album that includes its tracks.
 func (s *Store) Merges(kind string, into int64, q string, limit, offset int) ([]MergeRow, error) {
-	rows, err := s.DB.Query(`SELECT m.id,m.kind,m.at,m.from_name,m.sub,m.from_image,m.from_id,
+	rows, err := s.DB.Query(`SELECT m.id,m.kind,m.at,m.from_name,m.sub,
+		CASE m.kind WHEN 'track' THEN coalesce((SELECT image FROM albums WHERE id=coalesce((SELECT album_id FROM tracks WHERE id=m.into_id),json_extract(m.data,'$.Kept.tracks[0][2]'))),'') ELSE m.from_image END,m.from_id,
 		coalesce(CASE m.kind WHEN 'artist' THEN (SELECT name FROM artists WHERE id=m.into_id) WHEN 'album' THEN (SELECT title FROM albums WHERE id=m.into_id)
 			ELSE (SELECT title FROM tracks WHERE id=m.into_id) END, m.into_name),
 		m.into_id,m.plays,(SELECT count(*)-1 FROM merges x WHERE x.grp=m.id)

@@ -171,8 +171,9 @@ func TestMergeTracksOnAnAlbum(t *testing.T) {
 		t.Fatalf("%d listens after merging and one more, want 4", n)
 	}
 	var list struct{ Items []store.MergeRow }
+	e.st.DB.Exec(`UPDATE albums SET image='cover.jpg' WHERE id=?`, album)
 	call("GET", "merges?kind=album&into="+id64(album), "", 200, &list)
-	if len(list.Items) != 1 || list.Items[0].Kind != "track" || list.Items[0].Name != "Tool 1" || list.Items[0].Into != "Tool 4" {
+	if len(list.Items) != 1 || list.Items[0].Kind != "track" || list.Items[0].Image != "cover.jpg" || list.Items[0].Name != "Tool 1" || list.Items[0].Into != "Tool 4" {
 		t.Fatalf("list %+v", list)
 	}
 	call("POST", "merges/"+id64(done.Merge)+"/undo", "{}", 200, nil)
