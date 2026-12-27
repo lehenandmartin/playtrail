@@ -441,6 +441,7 @@ export default {
   'There are no albums or artists in your library yet.': 'Er staan nog geen albums of artiesten in je bibliotheek.',
   'This is not an export this source can read. Check the source and the file': 'Dit is geen export die bij deze bron past. Controleer de bron en het bestand',
   'This is a ZIP. Unpack it and choose "Apple Music - Play History Daily Tracks.csv"': 'Dit is een ZIP. Pak hem uit en kies "Apple Music - Play History Daily Tracks.csv"',
+  'This is another list from Apple. Choose "Apple Music - Play History Daily Tracks.csv"': 'Dit is een andere lijst van Apple. Kies "Apple Music - Play History Daily Tracks.csv"',
   'This file has no dependable artist names. Choose "Apple Music - Play History Daily Tracks.csv"': 'In dit bestand staan geen betrouwbare artiestennamen. Kies "Apple Music - Play History Daily Tracks.csv"',
   'There are no listens in this file. Choose koito_export.json': 'Er staan geen luisterbeurten in dit bestand. Kies koito_export.json',
   'Importing stopped halfway. Try again: what is already in is skipped': 'Het importeren stopte halverwege. Probeer het opnieuw: wat er al in staat, wordt overgeslagen',

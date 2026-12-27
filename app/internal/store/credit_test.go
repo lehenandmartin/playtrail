@@ -144,3 +144,28 @@ func TestCreditKeepsWhatTheUserChose(t *testing.T) {
 		t.Errorf("split by the user: got %q", got)
 	}
 }
+
+// Band names with a comma stay whole, also when the library knows the parts (from a wrong split, or another act).
+func TestBandNamesStayWhole(t *testing.T) {
+	st := creditStore(t)
+	add := func(ts int64, artists ...string) {
+		t.Helper()
+		if _, _, err := st.AddListen(Listen{Artists: artists, Exact: true, Track: artists[0], Album: artists[0], TS: ts}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bands := map[string][]string{"Earth, Wind & Fire": {"Earth", "Wind & Fire"}, "Crosby, Stills & Nash": {"Crosby", "Stills & Nash"}, "Tyler, The Creator": {"Tyler", "The Creator"}}
+	ts := int64(1000)
+	for _, parts := range bands {
+		add(ts, parts...)
+		add(ts+1000, parts[0])
+		add(ts+2000, parts[1])
+		ts += 3000
+	}
+	for name := range bands {
+		if got := play(t, st, ts, Listen{Artists: []string{name}, Album: "New " + name}); got != name {
+			t.Errorf("%s was credited to %s", name, got)
+		}
+		ts += 1000
+	}
+}

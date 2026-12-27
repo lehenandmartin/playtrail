@@ -97,7 +97,7 @@ func splitByLibrary(q execer, name string) (parts []string, whole int64) {
 	for i, p := range parts {
 		p = strings.TrimSpace(p)
 		id, ok := findAlias(q, "artist", p)
-		if !ok || slices.Contains(ids[:i], any(id)) || strings.HasPrefix(Key(p), "the ") || strings.Contains(p, " & ") || strings.Contains(Key(p), " and ") {
+		if !ok || slices.Contains(ids[:i], any(id)) || strings.HasPrefix(Key(p), "the ") || len(textnorm.CreditParts(p)) > 1 {
 			return nil, 0
 		}
 		parts[i], ids[i] = p, id

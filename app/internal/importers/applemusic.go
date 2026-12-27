@@ -53,6 +53,10 @@ func (appleMusic) Parse(r io.Reader, emit func(store.Listen) error) error {
 			if _, activity := idx["event start timestamp"]; activity {
 				return errChoose("This file has no dependable artist names. Choose \"Apple Music - Play History Daily Tracks.csv\"")
 			}
+			_, last := idx["last played date"]
+			if _, ref := idx["track reference"]; ref || last {
+				return errChoose("This is another list from Apple. Choose \"Apple Music - Play History Daily Tracks.csv\"")
+			}
 			return errFormat("column '" + need + "' is missing")
 		}
 	}

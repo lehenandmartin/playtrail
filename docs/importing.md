@@ -36,12 +36,12 @@ Open [Export data](https://listenbrainz.org/settings/export/) in your ListenBrai
 ### Apple Music
 
 1. Sign in at [privacy.apple.com](https://privacy.apple.com), request a copy of your data and select **Apple Media Services information**. Apple prepares the download, which can take several days.
-2. Unpack the download, and the ZIP inside it. Find **Apple Music - Play History Daily Tracks.csv**.
+2. Unpack the download, and the ZIP inside it. Open the folder **Apple_Media_Services**, then **Apple Music Activity**, and find **Apple Music - Play History Daily Tracks.csv**. If Apple split the download into parts, look in the part that has this folder.
 3. In Playtrail, choose **Apple Music** under **Settings → Import and backup** and import that file.
 
 Apple only lists the hour in which you played something, so the times in your history are approximate. The file has no album names either: a song without a known album is stored under its own title. Plays under 30 seconds and music videos are left out. Playtrail compares the number of plays per song and day, so importing a newer download later only adds what is missing.
 
-The file **Apple Music Play Activity.csv** does not work, because it has no dependable artist names.
+The file **Apple Music Play Activity.csv** does not work, because it has no dependable artist names. The other lists in that folder do not work either.
 
 ### Tidal
 

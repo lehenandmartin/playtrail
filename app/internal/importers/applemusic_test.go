@@ -91,6 +91,8 @@ func TestAppleMusicBadRowsAndFiles(t *testing.T) {
 	for name, c := range map[string][2]string{
 		"zip":      {"PK\x03\x04rest", "Unpack"},
 		"activity": {"Song Name,Album Name,Event Start Timestamp\n", "Daily Tracks"},
+		"last":     {"\"Track Name\",\"Last Played Date\",\"Is User Initiated\"\n", "another list from Apple"},
+		"recent":   {"\"Last Modified\",\"Track Description\",\"Track Reference\",\"Total plays\"\n", "another list from Apple"},
 		"other":    {"a,b\n1,2\n", "track description"},
 	} {
 		if _, err := Run(st, appleMusic{}, strings.NewReader(c[0])); err == nil || !strings.Contains(err.Error(), c[1]) {
