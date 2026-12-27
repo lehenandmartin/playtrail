@@ -97,10 +97,16 @@ func TestFindListensTellsWhen(t *testing.T) {
 	if got, _, _ := when("", id, 5, 5000, id); len(got) != 1 || got[0] != 1000 { // the next part goes on after the last one
 		t.Fatalf("next part: %v", got)
 	}
-	for q, n := range map[string]int{"stipp": 3, "stipp 2": 1, "record": 4, "nothing here": 0} { // artist, artist and title, album
+	for q, n := range map[string]int{"stipp": 3, "stipp 2": 1, "record": 4, "cord": 0, "nothing here": 0} { // artist, artist and title, album, the middle of an album title
 		if _, total, _ := when(q, 0, 60, 0, 0); total != n {
 			t.Errorf("%q finds %d listens, want %d", q, total, n)
 		}
+	}
+	if _, _, err := st.AddListen(Listen{Artists: []string{"Someone"}, Track: "Opening", Album: "Blue Bird", TS: 7000}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := when("bird blue", 0, 60, 0, 0); len(got) != 1 || got[0] != 7000 { // the words of an album in another order
+		t.Errorf("bird blue: %v", got)
 	}
 	al, err := st.GetAlbum(1)
 	if err != nil || al.Tracks[0].Last != 5000 {

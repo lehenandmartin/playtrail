@@ -100,7 +100,7 @@
   & .hero:has(>.sl)::before{content:"";position:absolute;z-index:-1;left:126px;bottom:8px;width:304px;height:304px;border-radius:50%;box-shadow:0 10px 30px -8px var(--under);animation:shelfdisc .7s var(--out) .42s backwards;
     background:radial-gradient(circle,var(--bg) 0 1.6%,transparent 1.9%),radial-gradient(circle,var(--accent-fill) 0 16.6%,transparent 17%),conic-gradient(from 25deg,#ffffff00 0 8%,#ffffff24 13%,#ffffff00 19% 58%,#ffffff24 63%,#ffffff00 69%),repeating-radial-gradient(circle,#131315 0 1.4px,#222226 1.8px 2.6px)}
   & main.still .hero::before,& main#view.still .hero::before{animation:none}
-  & #view>.hero~.list:has(>.tk){display:block;columns:2;column-gap:48px} & .tk{display:block;break-inside:avoid} & .run.tk.open .subs{margin:0}
+  & #view>.hero~.list:has(>.tk){display:block;columns:2;column-gap:48px} & .tk{display:block;break-inside:avoid} & .run.tk.open .subs{margin:0} & .run.tk .subs>div{display:block;padding:4px 12px} & .run.tk .subs .row.sub{display:flex;width:100%;min-height:40px;padding:0 0 0 22px;gap:12px} & .run.tk .tkmore{margin-left:22px}
 
   /* ===== Year overview ===== */
   & .ybanner{--r:var(--r-l);margin-bottom:14px} & .ystrip{gap:18px;padding:0 2px;margin:0 0 22px} & .ystrip button{min-height:48px;padding:4px 0;border-radius:0;&::before,&::after,& .yg{display:none}} & .ystrip button[aria-pressed=true]{color:var(--text)} & .ystrip .ythumb{top:auto;bottom:0;height:2px;border-radius:0;background:var(--accent)} & .ystrip:has(.ythumb){margin-inline:0;padding-inline:2px}

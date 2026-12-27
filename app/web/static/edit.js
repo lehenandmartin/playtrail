@@ -1,5 +1,5 @@
 // "Edit" on artist and album pages: change the picture, rename, merge or split artists.
-import { html, api, AuthError, plural, toast, confirmModal, sleeve, avatar, morph, nudge, dur } from './lib.js';
+import { html, api, AuthError, plural, toast, confirmModal, sleeve, avatar, morph, nudge, dur, movedPages } from './lib.js';
 import { ic } from './app.js';
 import { seg, place, activate } from './seg.js';
 import { tr } from './i18n.js';
@@ -17,7 +17,7 @@ export const editButton = () => html`<button class="btn ghost" id="editbtn" type
 const renameForm = (kind, id, name) => html`<form class="inline e-name" data-kind="${kind}" data-id="${id}" data-was="${name}"><input class="field" name="name" value="${name}" maxlength="120" required aria-label="${tr('New name for {x}', { x: name })}" autocomplete="off"><button class="${kind === 'track' ? 'btn ghost' : 'btn'}" type="submit">${tr('Save')}</button></form>`;
 
 export function editPanel(kind, item) {
-  const artist = kind === 'artist', name = item.name || item.title;
+  const artist = kind === 'artist', name = item.name || item.title, timed = item.tracks?.some((t) => t.dur);
   const tabs = [['img', tr('Picture')], ['name', tr('Name')], ['merge', tr('Merge')], ...(artist ? [['split', tr('Split')]] : [])];
   const opt = (icon, title, body) => html`<div class="e-opt"><span class="cic">${ic(icon)}</span><div><h4>${tr(title)}</h4>${body}</div></div>`;
   return html`<div class="sheet" id="editbox" hidden role="dialog" aria-modal="true" aria-labelledby="editTitle">
@@ -41,7 +41,7 @@ export function editPanel(kind, item) {
         <label class="e-find">${ic('search')}<input class="field" id="e-q" placeholder="${tr(artist ? 'Search for the other artist' : 'Search for the other album')}" aria-label="${tr('Search for something to merge with')}" autocomplete="off"></label>
         <div class="list" id="e-hits" aria-live="polite"></div>
         ${!artist && item.tracks?.length > 1 ? html`<div id="e-tracks" role="group" aria-label="${tr('Tracks on this album')}"><h4 class="e-sub">${tr('Tracks on this album')}</h4><p>${tr('Are two of them the same? Choose both.')}</p>
-          ${item.tracks.map((t) => html`<button class="row hit" type="button" data-track="${t.id}" aria-pressed="false"><span class="tkpick" aria-hidden="true">${ic('check')}</span><div class="meta"><div class="t">${t.title}</div></div><div class="r num">${t.count}×</div><div class="r num tklen">${dur(t.dur)}</div></button>`)}</div>` : ''}
+          ${item.tracks.map((t) => html`<button class="row hit" type="button" data-track="${t.id}" aria-pressed="false"><span class="tkpick" aria-hidden="true">${ic('check')}</span><div class="meta"><div class="t">${t.title}</div></div><div class="r num">${t.count}×</div>${timed ? html`<div class="r num tklen">${dur(t.dur)}</div>` : ''}</button>`)}</div>` : ''}
         <div id="e-merged" hidden></div>
       </div>
       ${artist ? html`<form class="sheet-b" data-pane="split" id="e-split" role="tabpanel" hidden>
@@ -89,6 +89,7 @@ export function bindEdit(kind, item, { refresh, go }) {
     box.style.pointerEvents = '';
     box.classList.remove('out');
     box.hidden = false;
+    box.querySelectorAll('[data-track][aria-pressed=true]').forEach((b) => b.setAttribute('aria-pressed', 'false')); // chosen last time, and forgotten by now
     setInert(true);
     place(tabs, tabs); // the thumb can only be measured while the window is visible
     $('#e-close').focus({ preventScroll: true });
@@ -154,10 +155,10 @@ export function bindEdit(kind, item, { refresh, go }) {
   $('#e-search').addEventListener('click', () => call(() => api(path, { method: 'POST', body: { search: true } }), tr('New picture found'), refresh));
   $('#e-url').addEventListener('submit', (e) => { e.preventDefault(); picture({ url: e.target.url.value }, e.submitter); });
   $('#e-file').addEventListener('submit', (e) => { e.preventDefault(); picture(new FormData(e.target), e.submitter); }); // read the form before call() disables it: disabled fields are left out
-  const visit = (to) => { setInert(false); if (location.pathname === to) refresh(); else go(to); };
+  const visit = (to, gone) => { setInert(false); if (gone) movedPages.set(gone, to); if (location.pathname === to) refresh(); else go(to, gone); };
   // Merge tab: what may be the same comes first, typing replaces that with what was found
   const WHY = { name: () => tr(kind === 'artist' ? 'Same name' : 'Same title'), similar: () => tr(kind === 'artist' ? 'Similar name' : 'Similar title'), tracks: (r) => tr(r.same === 1 ? '1 track in common' : '{n} tracks in common', { n: r.same }) };
-  const hit = (r) => html`<button class="row hit" type="button" data-into="${r.id}">${(kind === 'artist' ? avatar : sleeve)(r.id, r.title, r.image, 128)}<div class="meta"><div class="t">${r.title}</div><div class="s">${[r.why ? WHY[r.why](r) : '', r.sub, plural(r.count, 'play', 'plays')].filter(Boolean).join(' · ')}</div></div></button>`;
+  const hit = (r) => html`<button class="row hit" type="button" data-into="${r.id}">${(kind === 'artist' ? avatar : sleeve)(r.id, r.title, r.image, 128)}<div class="meta"><div class="t">${r.title}</div><div class="s">${[r.why ? WHY[r.why](r) : '', r.sub, plural(r.count, 'listen', 'listens')].filter(Boolean).join(' · ')}</div></div></button>`;
   let t, seq = 0, hints = null;
   const search = async () => {
     const q = $('#e-q').value.trim(), mine = ++seq, typed = q.length >= 2;

@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"maps"
 	"regexp"
 	"sort"
 	"strings"
@@ -88,6 +89,13 @@ func (s *Store) dupeGroups(kind string, hidden *int, q string, key func(name, su
 	if err != nil {
 		return nil, err
 	}
+	alone := apart        // what never goes together, for whatever reason
+	if kind == "artist" { // two who made a track together are two artists, also with the same name
+		if alone, err = pairs(s.DB.Query(`SELECT DISTINCT x.artist_id,o.artist_id FROM track_artists x JOIN track_artists o ON o.track_id=x.track_id AND o.artist_id>x.artist_id`)); err != nil {
+			return nil, err
+		}
+		maps.Copy(alone, apart)
+	}
 	rows, err := s.DB.Query(q)
 	if err != nil {
 		return nil, err
@@ -112,8 +120,8 @@ func (s *Store) dupeGroups(kind string, hidden *int, q string, key func(name, su
 			continue
 		}
 		sort.Slice(g, func(i, j int) bool { return g[i].Plays > g[j].Plays || g[i].Plays == g[j].Plays && g[i].ID < g[j].ID })
-		groups := splitApart(g, apart)
-		if len(groups) == 0 {
+		groups := splitApart(g, alone)
+		if len(groups) == 0 && len(splitApart(g, apart)) == 0 {
 			*hidden++
 		}
 		out = append(out, groups...)
@@ -140,7 +148,10 @@ func pair(a, b int64) idPair { return idPair{min(a, b), max(a, b)} }
 func notDupes(q interface {
 	Query(string, ...any) (*sql.Rows, error)
 }, kind string) (map[idPair]bool, error) {
-	rows, err := q.Query(`SELECT a,b FROM not_dupes WHERE kind=?`, kind)
+	return pairs(q.Query(`SELECT a,b FROM not_dupes WHERE kind=?`, kind))
+}
+
+func pairs(rows *sql.Rows, err error) (map[idPair]bool, error) {
 	if err != nil {
 		return nil, err
 	}

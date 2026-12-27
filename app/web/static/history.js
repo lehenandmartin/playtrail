@@ -126,7 +126,7 @@ async function historyDay(day, navigate) {
   const [y, m, d] = day.split('-').map(Number);
   const start = new Date(y, m - 1, d).getTime() / 1000, end = new Date(y, m - 1, d + 1).getTime() / 1000;
   const items = []; let ts = end, track = 0;
-  for (let i = 0; i < 10; i++) { // a day rarely has more than a few hundred listens
+  for (let i = 0; i < 100; i++) { // a day rarely has more than a few hundred listens; this only stops a loop
     const r = await get(`history?limit=200&ts=${ts}&track=${track}`);
     const part = r.items.filter((p) => p.ts >= start); items.push(...part);
     if (part.length < r.items.length || r.items.length < 200) break;

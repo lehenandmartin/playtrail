@@ -25,8 +25,8 @@ export async function artistPage(id, editHooks) {
 const day = (ts, opts) => { const d = new Date(ts * 1000); return d.toLocaleDateString(LOC, { day: 'numeric', month: 'short', ...opts, ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
 const heard = (ts) => (Date.now() / 1000 - ts < 7 * 86400 ? ago(ts) : day(ts));
 /** A track on its album: the last time you played it, and a click shows every time. */
-const trackLine = (t, n) => {
-  const line = html`<span class="rk num">${n}</span><div class="meta"><div class="t">${t.title}</div></div>`, length = html`<div class="r num" style="width:44px">${dur(t.dur)}</div>`;
+const trackLine = (t, n, timed) => {
+  const line = html`<span class="rk num">${n}</span><div class="meta"><div class="t">${t.title}</div></div>`, length = timed ? html`<div class="r num" style="width:44px">${dur(t.dur)}</div>` : '';
   if (!t.count || trackTimes() === 'off') return html`<div class="tk"><div class="row trk" style="cursor:default">${line}<div class="r num">${t.count}×</div>${length}</div></div>`;
   return html`<div class="run tk" data-of="${t.id}"><div class="row trk head">${line}<div class="r last">${heard(t.last)}</div><button class="runbtn num" type="button" aria-expanded="false" aria-label="${tr('Show when you played {title}', { title: t.title })}"><b>${t.count}×</b>${ic('down')}</button>${length}</div><div class="subs" inert><div></div></div></div>`;
 };
@@ -65,9 +65,10 @@ function bindTimes(view) {
 }
 /** Tracks of an album; multi-disc albums (layout from MusicBrainz) get a heading per disc and number from 1 on each disc. */
 function discList(a) {
-  if (!a.discs?.length) return html`<div class="list">${a.tracks.map((t) => trackLine(t, t.n))}</div>`;
+  const timed = a.tracks.some((t) => t.dur); // no empty column when no length is known
+  if (!a.discs?.length) return html`<div class="list">${a.tracks.map((t) => trackLine(t, t.n, timed))}</div>`;
   const byId = new Map(a.tracks.map((t) => [t.id, t]));
-  return html`${a.discs.map((d) => html`<h3 class="disc">${d.n ? `${tr('Disc')} ${d.n}${d.title ? ` · ${d.title}` : ''}` : tr('Other')}</h3><div class="list">${d.ids.map((id) => byId.get(id)).filter(Boolean).map((t, i) => trackLine(t, i + 1))}</div>`)}`;
+  return html`${a.discs.map((d) => html`<h3 class="disc">${d.n ? `${tr('Disc')} ${d.n}${d.title ? ` · ${d.title}` : ''}` : tr('Other')}</h3><div class="list">${d.ids.map((id) => byId.get(id)).filter(Boolean).map((t, i) => trackLine(t, i + 1, timed))}</div>`)}`;
 }
 
 export async function albumPage(id, editHooks) {

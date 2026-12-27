@@ -187,7 +187,7 @@ i.mono{display:inline-block;width:18px;height:18px;flex:none;vertical-align:midd
 @media (hover:hover){.tk .row.sub:hover .s{color:var(--text)}}
 .tkmore{display:block;margin:0 0 8px 34px;min-height:36px;padding:0;border:0;background:none;color:var(--accent-text);font:600 13.5px var(--text-f);cursor:pointer} .tkmore:disabled{opacity:.5}
 @media (pointer:coarse){.tkmore{min-height:44px}}
-@media (max-width:520px){.tk .last{display:none} .row.trk{gap:10px} .tk .row.sub{padding-left:30px} .tkmore{margin-left:30px}}
+@media (max-width:520px){.tk .last{display:none} .row.trk>.meta .t{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2} .row.trk{gap:10px} .tk .row.sub{padding-left:30px} .tkmore{margin-left:30px}}
 .row .r b{color:var(--text);font-weight:600}
 .del{margin-left:6px;border:0;background:none;color:var(--text-3);width:36px;height:36px;border-radius:var(--r-s);display:grid;place-items:center;cursor:pointer;flex:none;opacity:0;transition:opacity var(--fast),color var(--mid),transform var(--mid) var(--ease)}
 @media (pointer:coarse){.del{width:44px;height:44px}}

@@ -20,6 +20,9 @@ export const onAuth = (fn) => { authHook = fn; };
 /** fetch, with a message people understand when the server cannot be reached. Stays a TypeError, like the browser's own. */
 const reach = (url, opts) => fetch(url, opts).catch((e) => { throw e instanceof TypeError ? new TypeError(tr('No connection to Playtrail. Check your network and try again.')) : e; });
 
+/** Pages that are gone because they were merged: path -> the page it went into. Back in the browser leads there (app.js). */
+export const movedPages = new Map();
+
 export async function api(path, opts = {}) {
   if (!opts.method || opts.method === 'GET') return ask(path, opts);
   forget(); // something changes on the server: what a page showed may be old now
@@ -48,7 +51,8 @@ async function ask(path, opts) {
 /* What the server said about the pages you saw, only in the memory of this tab. A page you saw before is there at once;
    app.js asks again behind it (recheck). Pages use get(); everything that must be up to date uses api(). */
 const seen = new Map(), SEEN_MAX = 80; // path -> { at, data: promise }
-let era = 0, asked = new Set();
+export let era = 0; // goes up when that may be old: something changed
+let asked = new Set();
 export const forget = () => { era++; seen.clear(); };
 export const inMemory = (path) => seen.has(path);
 /** From here on get() notes what the next page asks for; returns that list. */
@@ -305,7 +309,8 @@ export function confirmModal(msg, opts = {}) {
     dlg.querySelector('[value="cancel"]').addEventListener('click', () => done(false));
     dlg.querySelector('[value="ok"]').addEventListener('click', () => done(true));
     dlg.addEventListener('cancel', (e) => { e.preventDefault(); done(false); });
-    dlg.addEventListener('click', (e) => { if (e.target === dlg) done(false); });
+    const since = performance.now(); // the second click of a double click lands beside the window that just opened
+    dlg.addEventListener('click', (e) => { if (e.target === dlg && performance.now() - since > 400) done(false); });
     wire?.(dlg);
     document.body.append(dlg);
     dlg.showModal();

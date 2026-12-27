@@ -93,7 +93,7 @@ export default {
   'Load more': 'Meer laden',
   'Nothing found': 'Niets gevonden', 'Try another name or filter.': 'Probeer een andere naam of filter.',
   // history
-  'Previous day': 'Vorige dag', 'Go to a day': 'Ga naar een dag', 'Song or artist': 'Nummer of artiest', 'Search your history': 'Zoek in je geschiedenis', 'Try another song, artist or album.': 'Probeer een ander nummer, album of een andere artiest.', 'Show when you played {title}': 'Laat zien wanneer je {title} luisterde', 'Choose a day': 'Kies een dag', 'Next day': 'Volgende dag', 'Previous': 'Vorige', 'Next': 'Volgende',
+  'Previous day': 'Vorige dag', 'Go to a day': 'Kies een dag', 'Song or artist': 'Nummer of artiest', 'Search your history': 'Zoek in je geschiedenis', 'Try another song, artist or album.': 'Probeer een ander nummer, album of een andere artiest.', 'Show when you played {title}': 'Laat zien wanneer je {title} luisterde', 'Choose a day': 'Kies een dag', 'Next day': 'Volgende dag', 'Previous': 'Vorige', 'Next': 'Volgende',
   'Nothing played': 'Niets gespeeld', 'Nothing played on this day': 'Op deze dag niets gespeeld', 'Choose another day.': 'Kies een andere dag.',
   'Remove "{title}" at {time} from your history? This can\'t be undone.': '"{title}" om {time} uit je geschiedenis halen? Dit kun je niet ongedaan maken.',
   'Delete': 'Verwijder', 'Listen deleted': 'Verwijderd', 'tap again': 'tik nog eens',

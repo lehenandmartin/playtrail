@@ -171,7 +171,7 @@ func (s *Store) FindListens(q string, track int64, limit int, beforeTS, beforeTr
 		arg = q
 		found = `SELECT item_id FROM aliases WHERE kind='track' AND lgmatch(key,?1)<9
 			UNION SELECT track_id FROM track_artists WHERE artist_id IN (SELECT item_id FROM aliases WHERE kind='artist' AND lgmatch(key,?1)<9)
-			UNION SELECT id FROM tracks WHERE album_id IN (SELECT item_id FROM aliases WHERE kind='album' AND lgmatch(key,?1)<3)` // <3: not in the middle of a word, as the list does not show the album
+			UNION SELECT id FROM tracks WHERE album_id IN (SELECT item_id FROM aliases WHERE kind='album' AND lgmatch(key,?1) IN (0,1,2,4))` // not 3, in the middle of a word: the list does not show the album
 		if strings.Contains(q, " ") {
 			found += ` UNION SELECT t.id FROM artists a JOIN track_artists ta ON ta.artist_id=a.id JOIN tracks t ON t.id=ta.track_id
 				WHERE lgany(a.name,?1) AND lgmatch(a.name||' '||t.title,?1)<9`

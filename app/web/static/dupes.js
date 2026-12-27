@@ -1,5 +1,5 @@
 // Settings → Library → Duplicates: find artists, albums and tracks that are in the library twice, pick, merge.
-import { html, api, AuthError, fmtNum, plural, toast, confirmModal, nudge, sleeve, avatar } from './lib.js';
+import { html, api, AuthError, fmtNum, plural, toast, confirmModal, nudge, sleeve, avatar, movedPages } from './lib.js';
 import { tr } from './i18n.js';
 import { ic } from './app.js';
 
@@ -10,11 +10,11 @@ const group = (kind) => (g, i) => html`<div class="dup"><label class="dupon"><in
 export const dupesCard = html`<p>${tr('Finds artists, albums and tracks that are in your library twice. You choose what gets merged.')}</p>
   <div class="inline"><button class="btn ghost" id="dupfind" type="button">${ic('search')}${tr('Find duplicates')}</button></div><div id="dupout" aria-live="polite"></div>`;
 
-/** onMerge runs after something was merged. */
+/** onMerge runs after something was merged. Returns what brings an open list up to date. */
 export function wireDupes(why, onMerge) {
   const out = $('#dupout'), find = $('#dupfind');
   if (!out || !find) return;
-  let found = null;
+  let found = null, asking = false; // a double click must not ask twice
   const fail = (e) => { if (!(e instanceof AuthError)) out.textContent = why(e); };
   const idsOf = (el) => { const b = el.querySelector('[data-apart]'); return found[KINDS.find(([x]) => x === b.dataset.kind)[1]][b.dataset.apart].map((it) => it.id).join(); };
   /** Looks again. quiet: after one group came or went, so the list stays where it is, with what was chosen in it. */
@@ -54,22 +54,27 @@ export function wireDupes(why, onMerge) {
       return;
     }
     const btn = e.target.closest('[data-merge]');
-    if (!btn || btn.disabled) return;
+    if (!btn || btn.disabled || asking) return;
     const [kind, k] = KINDS.find(([x]) => x === btn.dataset.merge);
     const groups = [...btn.parentElement.querySelectorAll('[data-g]:checked')].map((c) => {
       const ids = found[k][c.dataset.g].map((it) => it.id), keep = ids[c.closest('.dup').querySelector('[type=radio]:checked').value];
       return [keep, ...ids.filter((id) => id !== keep)]; // the server keeps the first
     });
     if (!groups.length) { nudge(btn, tr('Select something first')); return; }
-    if (!(await confirmModal(tr('Merge {n} of {kind}? You can undo this later under "Merged earlier".', { n: plural(groups.length, 'group', 'groups'), kind: tr(k) }), { okLabel: tr('Merge') }))) return;
+    asking = true;
+    const yes = await confirmModal(tr('Merge {n} of {kind}? You can undo this later under "Merged earlier".', { n: plural(groups.length, 'group', 'groups'), kind: tr(k) }), { okLabel: tr('Merge') });
+    asking = false;
+    if (!yes) return;
     btn.disabled = true;
     try {
       const r = await api('duplicates/merge', { method: 'POST', body: { kind, groups } });
       toast(r.skipped ? tr('{a} merged, {b} skipped.', { a: fmtNum(r.merged), b: fmtNum(r.skipped) }) : tr('{a} merged.', { a: fmtNum(r.merged) }));
+      if (kind !== 'track' && !r.skipped) groups.forEach(([keep, ...gone]) => gone.forEach((id) => movedPages.set(`/${kind}/${id}`, `/${kind}/${keep}`)));
       onMerge?.();
       await show(); // merging artists can turn up new double albums, merging albums new double tracks
     } catch (err) { fail(err); btn.disabled = false; }
   });
+  return () => { if (found) show(true).catch(fail); };
 }
 
 const $ = (s) => document.querySelector(s);

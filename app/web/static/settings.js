@@ -189,9 +189,10 @@ export async function settingsPage() {
     const root = [...document.querySelectorAll('.sset')].pop();
     reveal(root);
     const glide = wireLayout(root);
-    const merged = () => mergeList(document.querySelector('#merged'), {}).catch((e) => { if (!(e instanceof AuthError)) document.querySelector('#merged').textContent = why(e); });
+    let doubles;
+    const merged = () => mergeList(document.querySelector('#merged'), { done: () => doubles?.() }).catch((e) => { if (!(e instanceof AuthError)) document.querySelector('#merged').textContent = why(e); });
     if (document.querySelector('#merged')) merged();
-    wireDupes(why, merged);
+    doubles = wireDupes(why, merged);
     wirePickers(root);
     wireUsers(act, refresh);
     wireAccount(act, refresh, me.username);

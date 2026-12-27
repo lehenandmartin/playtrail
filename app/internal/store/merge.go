@@ -1148,18 +1148,21 @@ type MergeRow struct {
 	IntoID int64  `json:"intoId"`
 	Plays  int    `json:"plays"`
 	Albums int    `json:"albums,omitempty"` // merged along with the artists
-	Why    string `json:"why,omitempty"`    // why it cannot be undone now
-	First  string `json:"first,omitempty"`  // the merge that has to be undone first
+	// of a track: the album it is on
+	AlbumID int64  `json:"albumId,omitempty"`
+	Album   string `json:"album,omitempty"`
+	Why     string `json:"why,omitempty"`   // why it cannot be undone now
+	First   string `json:"first,omitempty"` // the merge that has to be undone first
 }
 
 // Merges lists what was merged, newest first. into limits it to what went into one item; for an album that includes its tracks.
 func (s *Store) Merges(kind string, into int64, q string, limit, offset int) ([]MergeRow, error) {
 	rows, err := s.DB.Query(`SELECT m.id,m.kind,m.at,m.from_name,m.sub,
-		CASE m.kind WHEN 'track' THEN coalesce((SELECT image FROM albums WHERE id=coalesce((SELECT album_id FROM tracks WHERE id=m.into_id),json_extract(m.data,'$.Kept.tracks[0][2]'))),'') ELSE m.from_image END,m.from_id,
+		CASE m.kind WHEN 'track' THEN coalesce(al.image,'') ELSE m.from_image END,m.from_id,
 		coalesce(CASE m.kind WHEN 'artist' THEN (SELECT name FROM artists WHERE id=m.into_id) WHEN 'album' THEN (SELECT title FROM albums WHERE id=m.into_id)
 			ELSE (SELECT title FROM tracks WHERE id=m.into_id) END, m.into_name),
-		m.into_id,m.plays,(SELECT count(*)-1 FROM merges x WHERE x.grp=m.id)
-		FROM merges m WHERE m.id=m.grp AND (?1=0 OR m.kind=?2 AND m.into_id=?1 OR ?2='album' AND m.kind='track' AND m.into_id IN (SELECT id FROM tracks WHERE album_id=?1)) AND (?3='' OR lgmatch(m.from_name,?3)<9 OR lgmatch(m.into_name,?3)<9)
+		m.into_id,m.plays,(SELECT count(*)-1 FROM merges x WHERE x.grp=m.id),coalesce(al.id,0),coalesce(al.title,'')
+		FROM merges m LEFT JOIN albums al ON m.kind='track' AND al.id=coalesce((SELECT album_id FROM tracks WHERE id=m.into_id),json_extract(m.data,'$.Kept.tracks[0][2]')) WHERE m.id=m.grp AND (?1=0 OR m.kind=?2 AND m.into_id=?1 OR ?2='album' AND m.kind='track' AND m.into_id IN (SELECT id FROM tracks WHERE album_id=?1)) AND (?3='' OR lgmatch(m.from_name,?3)<9 OR lgmatch(m.into_name,?3)<9)
 		ORDER BY m.id DESC LIMIT ?4 OFFSET ?5`, into, kind, typed(q), limit, offset)
 	if err != nil {
 		return nil, err
@@ -1168,7 +1171,7 @@ func (s *Store) Merges(kind string, into int64, q string, limit, offset int) ([]
 	out := []MergeRow{}
 	for rows.Next() {
 		var m MergeRow
-		if err := rows.Scan(&m.ID, &m.Kind, &m.At, &m.Name, &m.Sub, &m.Image, &m.FromID, &m.Into, &m.IntoID, &m.Plays, &m.Albums); err != nil {
+		if err := rows.Scan(&m.ID, &m.Kind, &m.At, &m.Name, &m.Sub, &m.Image, &m.FromID, &m.Into, &m.IntoID, &m.Plays, &m.Albums, &m.AlbumID, &m.Album); err != nil {
 			return nil, err
 		}
 		out = append(out, m)

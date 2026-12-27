@@ -1,4 +1,4 @@
-import { html, api, sleeve, avatar } from './lib.js';
+import { html, api, sleeve, avatar, era } from './lib.js';
 import { tr } from './i18n.js';
 import { by } from './ui.js';
 
@@ -6,6 +6,8 @@ const $ = (s) => document.querySelector(s);
 let deps, items = [], hits0 = [], sel = 0, timer, seq = 0, opener = null, ctl = null;
 const memo = new Map(); // term -> hits: typing back and forth costs nothing
 const MEMO_MAX = 60;
+let of = 0;
+const upToDate = () => { if (of !== era) { of = era; memo.clear(); hits0 = []; } }; // merged, renamed or another picture since
 const split = () => $('.pal').classList.contains('split'); // a loose search bar with the results below it (overlays.css)
 
 /** The window grows out of the search button (or the "Search" tab) and shrinks back into it. */
@@ -19,7 +21,7 @@ function aim() {
 
 /** kb: opened with the keyboard; that only fades (no grow from the button). */
 export function openPalette(kb = false) {
-  opener = document.activeElement;
+  opener = document.activeElement; upToDate();
   $('#scrim').classList.toggle('kb', kb === true);
   $('#scrim').setAttribute('aria-hidden', 'false');
   aim();
@@ -132,14 +134,18 @@ async function search() {
   const q = $('#q').value.trim(), mine = ++seq;
   ctl?.abort(); // a slower answer to an older term must not overwrite this one
   if (!q) { $('#palBar').classList.remove('busy'); return render([]); }
+  upToDate();
   const key = q.toLowerCase();
   if (memo.has(key)) { $('#palBar').classList.remove('busy'); return render(memo.get(key)); }
   $('#palBar').classList.add('busy');
   ctl = new AbortController();
+  const asked = era;
   try {
     const hits = await api('search?q=' + encodeURIComponent(q), { signal: ctl.signal });
-    if (memo.size >= MEMO_MAX) memo.delete(memo.keys().next().value);
-    memo.set(key, hits);
+    if (asked === era) {
+      if (memo.size >= MEMO_MAX) memo.delete(memo.keys().next().value);
+      memo.set(key, hits);
+    }
     if (mine === seq) render(hits);
   } catch { if (mine === seq) render(hits0); /* offline or logged out: what we have. Aborted: a newer search answers */ }
   if (mine === seq) $('#palBar').classList.remove('busy');

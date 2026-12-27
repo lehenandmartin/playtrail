@@ -1,5 +1,5 @@
 // Merging with a look at both sides first, and the list of earlier merges, each of which can be undone.
-import { html, api, AuthError, fmtNum, plural, toast, confirmModal, sleeve, avatar, dur } from './lib.js';
+import { html, api, AuthError, fmtNum, plural, toast, confirmModal, sleeve, avatar, dur, movedPages } from './lib.js';
 import { tr, LOC } from './i18n.js';
 import { ic } from './ui.js';
 
@@ -42,23 +42,23 @@ export async function askMerge(kind, a, b) {
   return confirmModal(tr({ artist: 'Merge these artists?', album: 'Merge these albums?', track: 'Merge these tracks?' }[kind]), { okLabel: tr('Merge'), body, wire, read, wide: true });
 }
 
-const undoMerge = (id) => api(`merges/${id}/undo`, { method: 'POST' });
+const undoMerge = async (id) => { const back = await api(`merges/${id}/undo`, { method: 'POST' }); movedPages.delete(`/${back.kind}/${back.id}`); return back; };
 
-/** Merges two items after asking. go opens a page. */
+/** Merges two items after asking. go opens a page; its second argument is the page that is gone. */
 export async function mergeInto(kind, a, b, go) {
   try {
     const c = await askMerge(kind, a, b);
     if (!c) return false;
     const { merge } = await api(`${kind}s/${c.from.id}/merge`, { method: 'POST', body: { into: c.into.id, picture: c.picture, albums: c.albums } });
     toast(tr('Merged "{a}" into "{b}"', { a: c.from.name, b: c.into.name }), { action: [tr('Undo'), () => undoMerge(merge).then(() => { toast(tr('Merge undone')); go(`/${kind}/${a}`); }, oops)] });
-    go(`/${kind}/${c.into.id}`);
+    go(`/${kind}/${c.into.id}`, `/${kind}/${c.from.id}`);
     return true;
   } catch (e) { oops(e); return false; }
 }
 
 const KIND = { artist: 'Artist', album: 'Album', track: 'Track' };
 const when = (ts) => { const d = new Date(ts * 1000); return d.toLocaleDateString(LOC, { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
-const row = (m, brief) => html`<div class="mrow" data-merge="${m.id}">${pic(m.kind, { id: m.fromId, name: m.name, image: m.image }, 128)}
+const row = (m, brief) => html`<div class="mrow" data-merge="${m.id}">${pic(m.kind, m.kind === 'track' ? { id: m.albumId, name: m.album, image: m.image } : { id: m.fromId, name: m.name, image: m.image }, 128)}
   <div class="meta"><div class="t">${m.name}${brief && m.kind !== 'track' ? '' : html` <span class="muted">→ ${m.into}</span>`}</div><div class="s">${[brief && m.kind !== 'track' ? '' : tr(KIND[m.kind]), brief && m.kind === 'track' ? '' : m.sub, plural(m.plays, 'listen', 'listens'), m.albums ? plural(m.albums, 'album', 'albums') : '', when(m.at)].filter(Boolean).join(' · ')}</div>
   ${m.why ? html`<div class="s why">${m.first ? tr('First undo: {x}', { x: m.first }) : tr(m.why)}</div>` : ''}</div>
   <button class="btn ghost" type="button" data-undo ${m.why ? 'disabled' : ''} aria-label="${tr('Undo')}: ${m.name} → ${m.into}">${tr('Undo')}</button></div>`;
@@ -77,13 +77,16 @@ export async function mergeList(box, { of, done, head = '' }) {
     if (of) box.hidden = !items.length;
   };
   box.innerHTML = html`${head}${of ? '' : html`<label class="e-find" hidden>${ic('search')}<input class="field" placeholder="${tr('Search by name')}" aria-label="${tr('Search by name')}" autocomplete="off"></label>`}<div class="mrows"></div>`.__raw;
-  let t;
+  let t, asking = false; // a double click must not ask twice
   box.querySelector('.e-find input')?.addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { q = e.target.value.trim(); load().catch(oops); }, 200); });
   box.onclick = async (e) => { // not addEventListener: the same box is filled again
-    const btn = e.target.closest('button'); if (!btn || btn.disabled) return;
+    const btn = e.target.closest('button'); if (!btn || btn.disabled || asking) return;
     if (btn.matches('.mmore')) { btn.disabled = true; await load(true).catch((err) => { btn.disabled = false; oops(err); }); return; }
     const m = items.find((i) => String(i.id) === btn.closest('[data-merge]')?.dataset.merge); if (!m) return;
-    if (!(await confirmModal(tr('Take "{a}" out of "{b}" again? Every listen goes back to the name it came in with. What you changed since then stays.', { a: m.name, b: m.into }), { okLabel: tr('Undo merge') }))) return;
+    asking = true;
+    const yes = await confirmModal(tr('Take "{a}" out of "{b}" again? Every listen goes back to the name it came in with. What you changed since then stays.', { a: m.name, b: m.into }), { okLabel: tr('Undo merge') });
+    asking = false;
+    if (!yes) return;
     btn.disabled = true;
     try { const back = await undoMerge(m.id); toast(tr('Merge undone')); if (done) done(back); if (box.isConnected) await load(); }
     catch (err) { btn.disabled = false; oops(err); }

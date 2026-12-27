@@ -251,19 +251,19 @@ func suggestArtists(tx *sql.Tx, id int64, name string) ([]MergeSuggestion, error
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range partners {
-		delete(same, p)
-	}
 	key := artistKey(name)
 	var out []MergeSuggestion
 	for _, a := range all {
+		if slices.Contains(partners, a.id) {
+			continue
+		}
 		m, other := MergeSuggestion{ID: a.id, Same: same[a.id]}, artistKey(a.name)
 		switch {
 		case key != "" && key == other:
 			m.Why = "name"
 		case m.Same > 0:
 			m.Why = "tracks"
-		case !slices.Contains(partners, a.id) && (similar(name, a.name, key, other) || bandOf(name, a.name)):
+		case similar(name, a.name, key, other) || bandOf(name, a.name):
 			m.Why = "similar"
 		default:
 			continue

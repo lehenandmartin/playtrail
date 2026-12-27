@@ -1,4 +1,4 @@
-import { html, raw, api, get, inMemory, track, recheck, forget, dropPictures, AuthError, onAuth, fmtNum, hours, announce, toast, confirmModal, keepUpdatesOff, checkUpdate } from './lib.js';
+import { html, raw, api, get, inMemory, track, recheck, forget, dropPictures, AuthError, onAuth, fmtNum, hours, announce, toast, confirmModal, keepUpdatesOff, checkUpdate, movedPages } from './lib.js';
 import { initPalette, openPalette } from './palette.js';
 import { initContextMenu, openMenu } from './ctxmenu.js';
 import { spring, project, rubberband } from './spring.js';
@@ -108,7 +108,14 @@ function changeSpan(which, change, dir) {
 }
 
 /* ---------- router ---------- */
-const editHooks = { refresh: () => { forget(); return render(location.pathname, scrollY, false, 0, { quiet: true }); }, go: (p) => navigate(p) };
+const editHooks = { refresh: () => { forget(); return render(location.pathname, scrollY, false, 0, { quiet: true }); }, go: (p, gone) => (gone && gone === location.pathname ? makeWay(gone, p) : navigate(p)) };
+/** The page you are on was merged into another one, which takes its place: back must not lead to a page that is gone. */
+function makeWay(gone, to) {
+  if (cameFrom.has(gone) && cameFrom.get(gone) !== to) cameFrom.set(to, cameFrom.get(gone));
+  cameFrom.forEach((from, page) => { if (from === gone) cameFrom.set(page, to); });
+  history.replaceState({ i: hIdx }, '', to);
+  return render(to, 0, true);
+}
 /** Another month: it slides in like another year, but the header, totals and month bar stay where they are. */
 function slideMonth(dir, scroll, pop) {
   const refocus = document.activeElement?.closest('.ystrip,.ymogrid') && document.activeElement.matches(':focus-visible');
@@ -589,6 +596,7 @@ const trail = []; // pages we came from inside the app: "back" may only use hist
 /** From day to day in the history: a later day comes in from the right, an earlier one from the left. 0: not from day to day. */
 const dayDir = (from, to) => { const day = /^\/history\/\d/; return !day.test(from) || !day.test(to) || from === to ? 0 : to < from ? -1 : 1; };
 function navigate(path, push = true, opts = {}) {
+  movedPages.delete(path);
   const dir = dayDir(location.pathname, path);
   if (push) {
     const here = location.pathname;
@@ -717,6 +725,8 @@ document.addEventListener('click', (e) => {
   navigate(href, true, cover ? { morph: cover } : {}).then(() => { if (a.dataset.to) document.getElementById(a.dataset.to)?.scrollIntoView(); });
 });
 addEventListener('popstate', (e) => { // back/forward: the same intro animations as a click, at the old scroll position
+  const now = movedPages.get(location.pathname);
+  if (now) { trail.forEach((p, k) => { if (p === location.pathname) trail[k] = now; }); history.replaceState(history.state, '', now); }
   chartsFromUrl();
   const swiped = Boolean(e.hasUAVisualTransition); // swiped from the edge: the phone slid the page in itself, so no animation of ours on top
   const i = history.state?.i ?? 0, fwd = i > hIdx; hIdx = i;
