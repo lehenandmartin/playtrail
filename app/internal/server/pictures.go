@@ -102,7 +102,7 @@ type undoPicture struct {
 // putBack undoes a choice.
 func (s *Server) putBack(w http.ResponseWriter, kind string, id int64, to undoPicture) {
 	now := s.St.Image(kind, id)
-	if to.Image != "" && to.Image != now && !s.St.WasPicture(kind, id, to.Image) || to.Decided != "" && to.Decided != store.PictureChosen && to.Decided != store.PictureNone {
+	if to.Image != "" && to.Image != now && !s.St.WasPicture(kind, id, to.Image) || to.Decided != "" && to.Decided != store.PictureChosen && to.Decided != store.PictureNone && to.Decided != store.PictureKept {
 		jsonErr(w, 409, "The earlier picture is no longer there")
 		return
 	}

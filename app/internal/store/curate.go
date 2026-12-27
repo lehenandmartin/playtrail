@@ -85,6 +85,13 @@ func (s *Store) SplitArtist(id int64, names []string) ([]int64, error) {
 	} else if err != nil {
 		return nil, err
 	}
+	var merged bool
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM merges WHERE kind='artist' AND into_id=?)`, id).Scan(&merged); err != nil {
+		return nil, err
+	}
+	if merged { // otherwise that merge could never be undone
+		return nil, UserError("Another artist was merged into this one. Undo that merge first, then split")
+	}
 	ids := make([]int64, len(clean))
 	for i, n := range clean {
 		if ids[i], err = findOrCreateArtist(tx, n, ""); err != nil {
@@ -95,6 +102,16 @@ func (s *Store) SplitArtist(id int64, names []string) ([]int64, error) {
 		}
 	}
 	for i, nid := range ids {
+		// a merge this artist is named in can still be undone: remember who took its place, and which credits came later
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO later_credits(kind,item_id,artist_id) SELECT CASE WHEN ?3=0 THEN 'split first' ELSE 'split' END,?1,?2 WHERE EXISTS (SELECT 1 FROM merges)`, id, nid, i); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO later_credits(kind,item_id,artist_id) SELECT c.kind,c.item_id,?2 FROM later_credits c WHERE c.artist_id=?1 AND CASE c.kind
+			WHEN 'track' THEN NOT EXISTS (SELECT 1 FROM track_artists WHERE track_id=c.item_id AND artist_id=?2)
+			WHEN 'album' THEN NOT EXISTS (SELECT 1 FROM album_artists WHERE album_id=c.item_id AND artist_id=?2)
+			WHEN 'owner' THEN NOT EXISTS (SELECT 1 FROM album_artists WHERE album_id=c.item_id AND artist_id=?2) ELSE 0 END`, id, nid); err != nil {
+			return nil, err
+		}
 		// the first part keeps the primary role the combined artist had
 		if _, err := tx.Exec(`INSERT INTO track_artists(track_id,artist_id,is_primary) SELECT track_id,?,CASE WHEN ?=0 THEN is_primary ELSE 0 END FROM track_artists WHERE artist_id=? ON CONFLICT(track_id,artist_id) DO UPDATE SET is_primary=MAX(is_primary,excluded.is_primary)`, nid, i, id); err != nil {
 			return nil, err

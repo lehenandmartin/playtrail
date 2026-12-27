@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"regexp"
 	"sort"
 	"strings"
@@ -83,7 +84,7 @@ func (s *Store) FindDuplicates() (Dupes, error) {
 // dupeGroups runs q (id, name, sub, image, plays) and groups the rows on key; an empty key never groups. What someone
 // said is not the same never ends up in one group; hidden counts the groups that are gone because of that.
 func (s *Store) dupeGroups(kind string, hidden *int, q string, key func(name, sub string) string) ([][]DupeItem, error) {
-	apart, err := s.notDupes(kind)
+	apart, err := notDupes(s.DB, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -136,8 +137,10 @@ type idPair [2]int64
 
 func pair(a, b int64) idPair { return idPair{min(a, b), max(a, b)} }
 
-func (s *Store) notDupes(kind string) (map[idPair]bool, error) {
-	rows, err := s.DB.Query(`SELECT a,b FROM not_dupes WHERE kind=?`, kind)
+func notDupes(q interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, kind string) (map[idPair]bool, error) {
+	rows, err := q.Query(`SELECT a,b FROM not_dupes WHERE kind=?`, kind)
 	if err != nil {
 		return nil, err
 	}

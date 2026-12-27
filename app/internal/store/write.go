@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 
 	"playtrail/internal/textnorm"
@@ -162,10 +163,13 @@ func findOrCreateTrack(q execer, title, mbid string, albumID int64, dur int) (in
 	return id, addAlias(q, "track", id, title, "scrobble", true)
 }
 
+// titled: track t has title ?1, or had it before it was renamed or merged (?3 is its key).
+const titled = `(t.title COLLATE LGFOLD = ?1 OR EXISTS (SELECT 1 FROM aliases WHERE kind='track' AND key=?3 AND item_id=t.id))`
+
 // hasAlbum: the artist has this album, or this track when no album was sent.
 func hasAlbum(q execer, album, track string, artistID int64) (ok bool) {
 	if album == "" {
-		_ = q.QueryRow(`SELECT EXISTS (SELECT 1 FROM tracks t JOIN track_artists ta ON ta.track_id=t.id WHERE t.title COLLATE LGFOLD = ? AND ta.artist_id=?)`, track, artistID).Scan(&ok)
+		_ = q.QueryRow(`SELECT EXISTS (SELECT 1 FROM tracks t JOIN track_artists ta ON ta.track_id=t.id WHERE `+titled+` AND ta.artist_id=?2)`, track, artistID, Key(track)).Scan(&ok)
 		return ok
 	}
 	_ = q.QueryRow(`SELECT EXISTS (SELECT 1 FROM aliases a JOIN album_artists aa ON aa.album_id=a.item_id WHERE a.kind='album' AND a.key=? AND aa.artist_id=?)`, Key(album), artistID).Scan(&ok)
@@ -204,7 +208,7 @@ func resolve(tx *sql.Tx, l Listen) (int64, error) {
 		// no release sent (some apps): reuse the album this track already has instead of inventing one named after it
 		var known string
 		if tx.QueryRow(`SELECT al.title FROM tracks t JOIN albums al ON al.id=t.album_id JOIN track_artists ta ON ta.track_id=t.id
-			WHERE t.title COLLATE LGFOLD = ? AND ta.artist_id=? ORDER BY `+bestVersion+` LIMIT 1`, l.Track, owner).Scan(&known) == nil {
+			WHERE `+titled+` AND ta.artist_id=?2 ORDER BY t.title COLLATE LGFOLD = ?1 DESC, `+bestVersion+` LIMIT 1`, l.Track, owner, Key(l.Track)).Scan(&known) == nil {
 			album = known
 		} else {
 			album = l.Track
@@ -377,23 +381,28 @@ func cleanArtists(names, mbids []string) ([]string, []string) {
 }
 
 // nearDuplicate reports whether the same folded title by an existing/lead artist was already
-// listened to within `window` seconds, regardless of album spelling differences.
+// listened to within `window` seconds, regardless of album spelling differences. Names from before a merge or
+// another name count as well.
 func nearDuplicate(tx *sql.Tx, l Listen, window int64) (bool, error) {
-	rows, err := tx.Query(`SELECT t.title, a.name FROM listens x JOIN tracks t ON t.id=x.track_id
-		JOIN track_artists ta ON ta.track_id=t.id JOIN artists a ON a.id=ta.artist_id WHERE x.ts BETWEEN ? AND ?`, l.TS-window, l.TS+window)
+	rows, err := tx.Query(`SELECT t.title, a.name, a.id, EXISTS (SELECT 1 FROM aliases WHERE kind='track' AND key=?3 AND item_id=t.id) FROM listens x JOIN tracks t ON t.id=x.track_id
+		JOIN track_artists ta ON ta.track_id=t.id JOIN artists a ON a.id=ta.artist_id WHERE x.ts BETWEEN ?1 AND ?2`, l.TS-window, l.TS+window, Key(l.Track))
 	if err != nil {
 		return false, err
 	}
 	defer rows.Close()
 	wantTitle := textnorm.Fold(l.Track)
+	by := []int64{} // the artists of the ones with this title
 	for rows.Next() {
 		var title, name string
-		if err := rows.Scan(&title, &name); err != nil {
+		var id int64
+		var known bool
+		if err := rows.Scan(&title, &name, &id, &known); err != nil {
 			return false, err
 		}
-		if textnorm.Fold(title) != wantTitle {
+		if !known && textnorm.Fold(title) != wantTitle {
 			continue
 		}
+		by = append(by, id)
 		gotFull := textnorm.Fold(name)
 		gotLead := textnorm.Fold(textnorm.LeadArtist(name))
 		for _, a := range l.Artists {
@@ -402,12 +411,39 @@ func nearDuplicate(tx *sql.Tx, l Listen, window int64) (bool, error) {
 			}
 		}
 	}
-	return false, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil || len(by) == 0 {
+		return false, err
+	}
+	for _, a := range l.Artists {
+		if id, ok := findAlias(tx, "artist", a); ok && slices.Contains(by, id) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // PlayKey is the key PlaysBetween counts by: the title and the lead artist, without case or accents.
 func PlayKey(artist, track string) string {
 	return textnorm.Fold(strings.TrimSpace(textnorm.LeadArtist(artist))) + "\x00" + textnorm.Fold(strings.TrimSpace(track))
+}
+
+// PlayKeysNow gives the keys of the tracks that were once known by these names, before a merge or another name.
+func (s *Store) PlayKeysNow(artist, track string) ([]string, error) {
+	rows, err := s.DB.Query(`SELECT DISTINCT a.name, t.title FROM aliases k JOIN tracks t ON t.id=k.item_id JOIN track_artists x ON x.track_id=t.id JOIN artists a ON a.id=x.artist_id
+		WHERE k.kind='track' AND k.key=?1 AND EXISTS (SELECT 1 FROM aliases WHERE kind='artist' AND key=?2 AND item_id=a.id) LIMIT 50`, Key(track), Key(artist))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name, title string
+		if err := rows.Scan(&name, &title); err != nil {
+			return nil, err
+		}
+		out = append(out, PlayKey(name, title))
+	}
+	return out, rows.Err()
 }
 
 // PlaysBetween counts the listens per PlayKey from `from` up to `to`. A listen counts once for each of its artists.

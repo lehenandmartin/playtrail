@@ -239,7 +239,7 @@ func (s *Store) CountMissingImages() (albums, artists int) {
 // SuspectAlbums lists albums with a picture whose title equals one of their own track titles: that is how
 // albums made up from a single track look, and an old title-only search may have given them another artist's cover.
 func (s *Store) SuspectAlbums() ([]int64, error) {
-	rows, err := s.DB.Query(`SELECT x.id FROM albums x WHERE x.image IS NOT NULL AND x.image!='' AND ` + ownPicture("album") + ` IS NULL
+	rows, err := s.DB.Query(`SELECT x.id FROM albums x WHERE x.image IS NOT NULL AND x.image!='' AND coalesce(` + ownPicture("album") + `,'kept')='kept'
 		AND EXISTS (SELECT 1 FROM tracks t WHERE t.album_id=x.id AND t.title COLLATE LGFOLD = x.title) ORDER BY x.id`)
 	if err != nil {
 		return nil, err

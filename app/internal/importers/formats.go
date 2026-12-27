@@ -66,7 +66,7 @@ func (listenbrainz) Parse(r io.Reader, emit func(store.Listen) error) error {
 		if app == "" {
 			app = "listenbrainz"
 		}
-		return emit(store.Listen{Artists: artists, ArtistMBIDs: row.Meta.Info.Artists, Track: row.Meta.Track, Album: row.Meta.Release,
+		return emit(store.Listen{Artists: artists, Exact: len(row.Meta.Info.Names) > 1, ArtistMBIDs: row.Meta.Info.Artists, Track: row.Meta.Track, Album: row.Meta.Release,
 			TrackMBID: row.Meta.Info.Recording, AlbumMBID: row.Meta.Info.Release, TS: int64(row.ListenedAt), Client: app, Duration: d})
 	}
 	first, err := peekJSON(br)

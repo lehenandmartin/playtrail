@@ -41,6 +41,7 @@ var rowCols = map[string]string{
 	"settings":      "k,v",
 	"album_years":   "album_id,year",
 	"listens":       "track_id,ts,client,duration",
+	"heard_as":      "track_id,ts,sent",
 }
 
 type tableRows map[string][][]any
@@ -146,7 +147,11 @@ func execAll(tx *sql.Tx, args []any, qs ...string) error {
 // nextID is the SQL for the id of a new row. SQLite gives the id of a deleted last row out again; one that a merge
 // can still bring back must stay free.
 func nextID(kind string) string {
-	return `(SELECT max(coalesce((SELECT max(id) FROM ` + kind + `s),0), coalesce((SELECT max(item_id) FROM merge_items WHERE kind='` + kind + `'),0))+1)`
+	split := ""
+	if kind == "artist" { // one that was split can still be named in a merge
+		split = `, coalesce((SELECT max(item_id) FROM later_credits WHERE kind IN ('split','split first')),0)`
+	}
+	return `(SELECT max(coalesce((SELECT max(id) FROM ` + kind + `s),0), coalesce((SELECT max(item_id) FROM merge_items WHERE kind='` + kind + `'),0)` + split + `)+1)`
 }
 
 // Merge moves everything of `from` to `into` and removes `from`. Later scrobbles with the old name end up at `into`
@@ -247,6 +252,11 @@ func mergeOne(tx *sql.Tx, grp int64, kind string, from, into int64, picture bool
 	if err != nil {
 		return 0, err
 	}
+	if rec.Image != "" { // of two merges that gave the same thing a picture, the last one has to be undone first
+		if err := item(kind+" picture", into, false); err != nil {
+			return 0, err
+		}
+	}
 	data, err := json.Marshal(rec)
 	if err != nil {
 		return 0, err
@@ -299,7 +309,11 @@ func mergePicture(tx *sql.Tx, r *mergeRecord, asked bool) error {
 		return nil
 	}
 	r.Image = was
-	if _, err := tx.Exec(`UPDATE `+table+` SET image=? WHERE id=?`, was, r.Into); err != nil || !asked {
+	if _, err := tx.Exec(`UPDATE `+table+` SET image=? WHERE id=?`, was, r.Into); err != nil {
+		return err
+	}
+	if !asked { // what was decided about that picture comes along with it
+		_, err := tx.Exec(`INSERT INTO settings(k,v) SELECT ?,v FROM settings WHERE k=? ON CONFLICT(k) DO UPDATE SET v=excluded.v`, ownPictureKey(r.Kind, r.Into), ownPictureKey(r.Kind, r.From))
 		return err
 	}
 	_, err := tx.Exec(`INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, ownPictureKey(r.Kind, r.Into), PictureChosen)
@@ -437,6 +451,15 @@ func mergeTrack(tx *sql.Tx, r *mergeRecord) (err error) {
 	if r.Clash, err = column[int64](tx.Query(`SELECT ts FROM listens WHERE track_id=? AND ts IN (SELECT ts FROM listens WHERE track_id=?)`, into, from)); err != nil {
 		return err
 	}
+	if len(r.Clash) > 0 {
+		if err := r.Gone.read(tx, "heard_as", `track_id=? AND ts IN (SELECT ts FROM listens WHERE track_id=?)`, from, into); err != nil {
+			return err
+		}
+		// which merge a listen at that second belongs to only shows when the last one is undone first
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO merge_items(merge_id,kind,item_id,kept) SELECT merge_id,'same second',item_id,0 FROM merge_items WHERE kind='track' AND item_id=? AND kept=1`, into); err != nil {
+			return err
+		}
+	}
 	if err := execAll(tx, []any{into, from},
 		`UPDATE OR IGNORE listens SET track_id=?1 WHERE track_id=?2`,
 		`INSERT INTO track_artists(track_id,artist_id,is_primary) SELECT ?1,artist_id,is_primary FROM track_artists WHERE track_id=?2 ON CONFLICT(track_id,artist_id) DO UPDATE SET is_primary=MAX(is_primary,excluded.is_primary)`,
@@ -522,6 +545,10 @@ func (s *Store) UndoMerge(id int64, dir string) (kind string, from int64, err er
 	} else if why != "" {
 		return "", 0, UserError(why)
 	}
+	splits, err := splitArtists(tx)
+	if err != nil {
+		return "", 0, err
+	}
 	images, err := column[string](tx.Query(`SELECT from_image FROM merges WHERE grp=?1 UNION SELECT into_image FROM merges WHERE grp=?1`, id))
 	if err != nil {
 		return "", 0, err
@@ -536,6 +563,7 @@ func (s *Store) UndoMerge(id int64, dir string) (kind string, from int64, err er
 		if err := r.ints(); err != nil {
 			return "", 0, fmt.Errorf("merge record: %w", err)
 		}
+		r.useSplits(splits)
 		switch r.Kind {
 		case "artist":
 			err = undoArtist(tx, &r)
@@ -597,6 +625,63 @@ func undoBlocked(q execer, grp int64) (why string, first int64, err error) {
 		return undoLost, 0, nil
 	}
 	return "", 0, nil
+}
+
+// splitArtists: which artists took the place of one that was split after a merge, the first name first.
+func splitArtists(tx *sql.Tx) (map[int64][]int64, error) {
+	rows, err := tx.Query(`SELECT item_id,artist_id FROM later_credits WHERE kind IN ('split','split first') ORDER BY item_id, kind='split first' DESC, artist_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]int64{}
+	for rows.Next() {
+		var old, now int64
+		if err := rows.Scan(&old, &now); err != nil {
+			return nil, err
+		}
+		out[old] = append(out[old], now)
+	}
+	return out, rows.Err()
+}
+
+// useSplits puts those artists in the credits of an album or track that were written down before the split.
+func (r *mergeRecord) useSplits(splits map[int64][]int64) {
+	if len(splits) == 0 || r.Kind == "artist" {
+		return
+	}
+	for _, t := range []tableRows{r.Gone, r.Kept} {
+		for _, table := range []string{"track_artists", "album_artists"} {
+			at := map[int64]int{}
+			var out [][]any
+			var put func(item any, artist, primary int64, deep int)
+			put = func(item any, artist, primary int64, deep int) {
+				if parts := splits[artist]; len(parts) > 0 && deep < 8 {
+					for i, p := range parts {
+						if i > 0 {
+							primary = 0
+						}
+						put(item, p, primary, deep+1)
+					}
+					return
+				}
+				if i, ok := at[artist]; ok {
+					was, _ := out[i][2].(int64)
+					out[i][2] = max(was, primary)
+					return
+				}
+				at[artist] = len(out)
+				out = append(out, []any{item, artist, primary})
+			}
+			for i, row := range t[table] {
+				put(row[0], t.num(table, i, 1), t.num(table, i, 2), 0)
+			}
+			t[table] = out
+		}
+	}
+	for i := range r.Tracks {
+		r.Tracks[i].useSplits(splits)
+	}
 }
 
 // putItem brings back the artist, album or track itself. An id from elsewhere that something else has by now stays there.
@@ -789,7 +874,7 @@ func undoAlbum(tx *sql.Tx, r *mergeRecord) error {
 			return err
 		}
 	}
-	for i := range r.Tracks {
+	for i := len(r.Tracks) - 1; i >= 0; i-- { // last one first
 		var there bool // the kept track can be gone when nothing was left on it
 		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM tracks WHERE id=?)`, r.Tracks[i].Into).Scan(&there); err != nil {
 			return err
@@ -847,6 +932,11 @@ func undoTrack(tx *sql.Tx, r *mergeRecord) error {
 		}
 		// one that was deleted since stays deleted
 		if _, err := tx.Exec(`UPDATE OR IGNORE listens SET track_id=? WHERE track_id=? AND ts=?`, r.From, r.Into, ts); err != nil {
+			return err
+		}
+	}
+	for _, row := range r.Gone["heard_as"] {
+		if err := putRow(tx, "heard_as", row); err != nil {
 			return err
 		}
 	}
@@ -941,6 +1031,9 @@ func sortHeard(tx *sql.Tx, grp int64) (images []string, err error) {
 		if !empty {
 			continue
 		}
+		if err := passChanges(tx, old, now); err != nil {
+			return nil, err
+		}
 		if needed { // for a merge; dropEmptied takes it away once that is undone too
 			if _, err := tx.Exec(`INSERT OR IGNORE INTO later_credits(kind,item_id,artist_id) VALUES('empty',?,0)`, old); err != nil {
 				return nil, err
@@ -948,9 +1041,6 @@ func sortHeard(tx *sql.Tx, grp int64) (images []string, err error) {
 			continue
 		}
 		if _, err := tx.Exec(`UPDATE playing SET track_id=? WHERE track_id=?`, now, old); err != nil {
-			return nil, err
-		}
-		if err := passPicture(tx, old, now); err != nil {
 			return nil, err
 		}
 		gone, err := dropTrack(tx, old)
@@ -991,14 +1081,30 @@ func dropEmptied(tx *sql.Tx) (images []string, err error) {
 	return images, nil
 }
 
-// passPicture: the album made again for the listens of track old keeps the picture it had.
-func passPicture(tx *sql.Tx, old, now int64) error {
+// passChanges: what someone changed about track old and its album since the merge goes to the ones made again for
+// its listens: a new name, the picture and the links.
+func passChanges(tx *sql.Tx, old, now int64) error {
 	var from, to int64
-	if err := tx.QueryRow(`SELECT (SELECT album_id FROM tracks WHERE id=?),(SELECT album_id FROM tracks WHERE id=?)`, old, now).Scan(&from, &to); err != nil || from == to {
+	if err := tx.QueryRow(`SELECT (SELECT album_id FROM tracks WHERE id=?),(SELECT album_id FROM tracks WHERE id=?)`, old, now).Scan(&from, &to); err != nil {
 		return err
 	}
+	if err := passName(tx, "track", old, now); err != nil || from == to {
+		return err
+	}
+	var later bool // the album itself is from after the merge too
+	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM later_credits WHERE kind='owner' AND item_id=?)`, from).Scan(&later); err != nil {
+		return err
+	}
+	if later {
+		if err := passName(tx, "album", from, to); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO links(kind,item_id,spotify,tidal,apple_music) SELECT kind,?2,spotify,tidal,apple_music FROM links WHERE kind='album' AND item_id=?1`, from, to); err != nil {
+			return err
+		}
+	}
 	res, err := tx.Exec(`UPDATE albums SET image=(SELECT image FROM albums WHERE id=?1) WHERE id=?2 AND coalesce(image,'')=''
-		AND EXISTS (SELECT 1 FROM albums a JOIN albums b ON a.title=b.title COLLATE LGFOLD WHERE a.id=?1 AND b.id=?2 AND a.image!='')`, from, to)
+		AND EXISTS (SELECT 1 FROM albums a JOIN albums b ON ?3 OR a.title=b.title COLLATE LGFOLD WHERE a.id=?1 AND b.id=?2 AND a.image!='')`, from, to, later)
 	if err != nil {
 		return err
 	}
@@ -1006,6 +1112,27 @@ func passPicture(tx *sql.Tx, old, now int64) error {
 		_, err = tx.Exec(`INSERT OR IGNORE INTO settings(k,v) SELECT ?,v FROM settings WHERE k=?`, ownPictureKey("album", to), ownPictureKey("album", from))
 	}
 	return err
+}
+
+// passName gives `to` the name someone gave `from`, unless something else there has that name already.
+func passName(tx *sql.Tx, kind string, from, to int64) error {
+	k := renameKinds[kind]
+	var name string
+	err := tx.QueryRow(`SELECT x.`+k.col+` FROM `+k.table+` x JOIN aliases a ON a.kind=?3 AND a.item_id=x.id AND a.alias=x.`+k.col+` AND a.source='manual'
+		WHERE x.id=?1 AND x.`+k.col+`!=(SELECT `+k.col+` FROM `+k.table+` WHERE id=?2)`, from, to, kind).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	var other int64
+	if err := tx.QueryRow(k.clash, Key(name), to).Scan(&other); !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE `+k.table+` SET `+k.col+`=? WHERE id=?`, name, to); err != nil {
+		return err
+	}
+	return addAlias(tx, kind, to, name, "manual", true)
 }
 
 // MergeRow is one line in the list of merges.
@@ -1085,15 +1212,18 @@ type SharedAlbum struct {
 	Title string `json:"title"`
 }
 
-// MergePreview shows both sides before anything happens, with the albums two artists share or the number of tracks two albums share.
+// MergePreview shows both sides before anything happens. For artists Albums are the ones that would be merged along,
+// for albums Same is the number of tracks on both. [0] is a into b, [1] is b into a: which one stays can matter.
 type MergePreview struct {
-	Sides  []MergeSide   `json:"sides"`
-	Albums []SharedAlbum `json:"albums"`
-	Same   int           `json:"same"`
+	Sides  []MergeSide      `json:"sides"`
+	Albums [2][]SharedAlbum `json:"albums"`
+	Same   int              `json:"same"`
+	Plays  int              `json:"plays"` // listens afterwards: of two at the same second one is shown
+	With   [2]int           `json:"with"`  // the same when the albums are merged along
 }
 
 func (s *Store) PreviewMerge(kind string, a, b int64) (MergePreview, error) {
-	p := MergePreview{Albums: []SharedAlbum{}}
+	p := MergePreview{Albums: [2][]SharedAlbum{{}, {}}}
 	k, ok := mergeTables[kind]
 	if !ok || a == b {
 		return p, UserError("This is not possible")
@@ -1103,6 +1233,20 @@ func (s *Store) PreviewMerge(kind string, a, b int64) (MergePreview, error) {
 		return p, err
 	}
 	defer tx.Rollback()
+	// the only sure way to know the outcome is to do it and take it back
+	try := func(from, into int64, along func() ([]SharedAlbum, error)) (plays int, err error) {
+		if _, err := tx.Exec(`SAVEPOINT try`); err != nil {
+			return 0, err
+		}
+		if _, err = mergeOne(tx, 0, kind, from, into, false, along); err == nil {
+			plays, _, err = mergeFacts(tx, kind, into)
+		}
+		_, back := tx.Exec(`ROLLBACK TO try`)
+		return plays, errors.Join(err, back)
+	}
+	if p.Plays, err = try(a, b, nil); err != nil {
+		return p, err
+	}
 	for _, id := range []int64{a, b} {
 		m := MergeSide{ID: id}
 		counts := `(SELECT count(*) FROM album_artists WHERE artist_id=x.id),(SELECT count(*) FROM track_artists WHERE artist_id=x.id)`
@@ -1128,9 +1272,21 @@ func (s *Store) PreviewMerge(kind string, a, b int64) (MergePreview, error) {
 		p.Sides = append(p.Sides, m)
 	}
 	if kind == "artist" {
-		shared, err := sharedAlbums(tx, a, b)
-		p.Albums = append(p.Albums, shared...)
-		return p, err
+		for i, x := range [2][2]int64{{a, b}, {b, a}} {
+			p.With[i] = p.Plays
+			shared, err := sharedAlbums(tx, x[0], x[1])
+			if err != nil {
+				return p, err
+			}
+			if len(shared) == 0 {
+				continue
+			}
+			p.Albums[i] = shared
+			if p.With[i], err = try(x[0], x[1], func() ([]SharedAlbum, error) { return shared, nil }); err != nil {
+				return p, err
+			}
+		}
+		return p, nil
 	}
 	if kind == "track" {
 		return p, nil
@@ -1153,7 +1309,7 @@ func (s *Store) PreviewMerge(kind string, a, b int64) (MergePreview, error) {
 }
 
 // sharedAlbums finds the albums that artist from and artist into both have: the same title, and the same artists
-// once the two are one. Compilations are left alone.
+// once the two are one. Compilations are left alone, and so is what someone said is not the same.
 func sharedAlbums(tx *sql.Tx, from, into int64) ([]SharedAlbum, error) {
 	list := func(artist, other int64) (ids []int64, titles, keys []string, err error) {
 		rows, err := tx.Query(`SELECT b.id,b.title,(SELECT group_concat(artist_id) FROM (SELECT artist_id FROM album_artists WHERE album_id=b.id AND artist_id!=?1 ORDER BY artist_id))
@@ -1175,24 +1331,34 @@ func sharedAlbums(tx *sql.Tx, from, into int64) ([]SharedAlbum, error) {
 		}
 		return ids, titles, keys, rows.Err()
 	}
+	apart, err := notDupes(tx, "album")
+	if err != nil {
+		return nil, err
+	}
 	kept, _, keys, err := list(into, from)
 	if err != nil {
 		return nil, err
 	}
-	have := map[string]int64{}
+	have := map[string][]int64{}
 	for i, key := range keys {
-		if _, ok := have[key]; !ok && !strings.HasSuffix(key, "\x00") {
-			have[key] = kept[i]
+		if !strings.HasSuffix(key, "\x00") {
+			have[key] = append(have[key], kept[i])
 		}
 	}
+	joined := map[int64][]int64{} // what each kept album is by then
 	ids, titles, keys, err := list(from, into)
 	if err != nil {
 		return nil, err
 	}
 	var out []SharedAlbum
 	for i, id := range ids {
-		if to, ok := have[keys[i]]; ok {
+		for _, to := range have[keys[i]] {
+			if slices.ContainsFunc(append(joined[to], to), func(o int64) bool { return apart[pair(id, o)] }) {
+				continue
+			}
+			joined[to] = append(joined[to], id)
 			out = append(out, SharedAlbum{From: id, Into: to, Title: titles[i]})
+			break
 		}
 	}
 	return out, nil

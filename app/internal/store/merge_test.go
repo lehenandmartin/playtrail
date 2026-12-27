@@ -282,12 +282,15 @@ func TestUndoMergeWaitsForLaterMerges(t *testing.T) {
 	if _, _, err := st.UndoMerge(a, ""); !errors.Is(err, ErrMergeGone) {
 		t.Fatalf("twice: %v", err)
 	}
-	if _, err := st.SplitArtist(two, []string{"Two A", "Two B"}); err != nil {
+	var ue UserError
+	if _, err := st.SplitArtist(two, []string{"Two A", "Two B"}); !errors.As(err, &ue) {
+		t.Fatalf("split while Three is merged into it: %v", err)
+	}
+	if _, _, err := st.UndoMerge(b, ""); err != nil {
 		t.Fatal(err)
 	}
-	var ue UserError
-	if _, _, err := st.UndoMerge(b, ""); !errors.As(err, &ue) || string(ue) != undoLost {
-		t.Fatalf("after a split: %v", err)
+	if _, err := st.SplitArtist(two, []string{"Two A", "Two B"}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -363,7 +366,7 @@ func TestMergeArtistsWithTheirAlbums(t *testing.T) {
 	}
 	from, into := idOf(t, st, "artists", "The Band"), idOf(t, st, "artists", "Band")
 	p, err := st.PreviewMerge("artist", from, into)
-	if err != nil || len(p.Sides) != 2 || p.Sides[0].Plays != 3 || p.Sides[0].Albums != 2 || len(p.Albums) != 1 || p.Albums[0].Title != "Record" {
+	if err != nil || len(p.Sides) != 2 || p.Sides[0].Plays != 3 || p.Sides[0].Albums != 2 || len(p.Albums[0]) != 1 || p.Albums[0][0].Title != "Record" || p.Plays != 4 || p.With != [2]int{4, 4} {
 		t.Fatalf("preview %+v %v", p, err)
 	}
 	before := dump(t, st)

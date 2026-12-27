@@ -33,6 +33,9 @@ func startUser(parent context.Context, cfg server.Config, sources []artwork.Sour
 	srv.SetContext(ctx)
 	srv.SplitFeatArtists()
 	srv.SplitStoredCredits()
+	if err := st.KeepCovers(); err != nil {
+		log.Error("keeping the covers failed", "err", err)
+	}
 	srv.Tidy()
 	fetcher := &artwork.Fetcher{Store: st, Dir: filepath.Join(cfg.DataDir, "images"), Log: log, Sources: sources, Gate: srv, OnSaved: srv.Changed, Library: srv.Library()}
 	// New sources or new search rules: retry everything once, not on every restart.

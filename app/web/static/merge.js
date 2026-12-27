@@ -14,17 +14,24 @@ export async function askMerge(kind, a, b) {
   const pictures = x.image && y.image && x.image !== y.image;
   const body = html`<fieldset class="mgroup"><legend>${tr('Name to keep')}</legend><div class="msides">${p.sides.map(side)}</div></fieldset>
     ${pictures ? html`<fieldset class="mgroup"><legend>${tr('Picture to keep')}</legend><div class="mpics">${p.sides.map((s, i) => html`<label class="mpic"><input class="vh" type="radio" name="pic" value="${i}" ${i === keep ? 'checked' : ''} aria-label="${tr('Picture of {name}', { name: s.name })}">${pic(kind, s, 128)}</label>`)}</div></fieldset>` : ''}
-    ${p.albums.length ? html`<label class="confirm-check malb"><input type="checkbox" name="albums" checked><span>${tr(p.albums.length === 1 ? 'Also merge the album both have' : 'Also merge the {n} albums both have', { n: fmtNum(p.albums.length) })}<small>${p.albums.slice(0, 4).map((s) => s.title).join(', ')}${p.albums.length > 4 ? ', …' : ''}</small></span></label>` : ''}
+    ${p.albums.some((l) => l.length) ? html`<label class="confirm-check malb"><input type="checkbox" name="albums" checked><span></span></label>` : ''}
     <p class="msum" aria-live="polite"></p>`;
   const wire = (dlg) => {
     let own = false; // a picture someone picked stays when the name changes
+    const also = dlg.querySelector('.malb');
     const sum = () => {
-      const s = p.sides[Number(dlg.querySelector('[name=keep]:checked').value)];
-      dlg.querySelector('.msum').textContent = tr('Together: {n} as "{name}".', { n: plural(x.plays + y.plays, 'listen', 'listens'), name: s.name }) + (p.same ? ' ' + tr(p.same === 1 ? '1 track is on both and becomes one.' : '{n} tracks are on both and become one.', { n: fmtNum(p.same) }) : '') + ' ' + tr('You can undo this later.');
+      const k = Number(dlg.querySelector('[name=keep]:checked').value), s = p.sides[k], way = 1 - k, list = p.albums[way]; // which albums go along depends on which artist stays
+      if (also) {
+        also.hidden = !list.length;
+        also.querySelector('span').innerHTML = html`${tr(list.length === 1 ? 'Also merge the album both have' : 'Also merge the {n} albums both have', { n: fmtNum(list.length) })}<small>${list.slice(0, 4).map((a) => a.title).join(', ')}${list.length > 4 ? ', …' : ''}</small>`.__raw;
+      }
+      const n = also && list.length && also.querySelector('input').checked ? p.with[way] : p.plays;
+      dlg.querySelector('.msum').textContent = tr('Together: {n} as "{name}".', { n: plural(n, 'listen', 'listens'), name: s.name }) + (n < x.plays + y.plays ? ' ' + tr('A listen that both have counts once.') : '') + (p.same ? ' ' + tr(p.same === 1 ? '1 track is on both and becomes one.' : '{n} tracks are on both and become one.', { n: fmtNum(p.same) }) : '') + ' ' + tr('You can undo this later.');
     };
     dlg.addEventListener('change', (e) => {
       if (e.target.name === 'pic') own = true;
-      if (e.target.name === 'keep') { const o = dlg.querySelector(`[name=pic][value="${e.target.value}"]`); if (o && !own) o.checked = true; sum(); }
+      if (e.target.name === 'keep') { const o = dlg.querySelector(`[name=pic][value="${e.target.value}"]`); if (o && !own) o.checked = true; }
+      sum();
     });
     sum();
   };

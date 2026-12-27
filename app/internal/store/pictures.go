@@ -13,6 +13,7 @@ import (
 const (
 	PictureChosen = "chosen" // this picture
 	PictureNone   = "none"   // no picture: keep the drawn one
+	PictureKept   = "kept"   // from before choices were written down: it may be someone's own, so Navidrome leaves it
 )
 
 // ownPicture is the SQL for that decision about item x; its kind is filled in.
@@ -36,6 +37,16 @@ func (s *Store) DecidePicture(kind string, id int64, what string) error {
 		return s.DeleteSetting(ownPictureKey(kind, id))
 	}
 	return s.SetSetting(ownPictureKey(kind, id), what)
+}
+
+// KeepCovers runs once: earlier versions did not write down which covers someone chose, so the ones there are stay.
+func (s *Store) KeepCovers() error {
+	const done = "covers_kept_v1"
+	if s.Setting(done, "") != "" {
+		return nil
+	}
+	_, err := s.DB.Exec(`INSERT OR IGNORE INTO settings(k,v) SELECT 'own_picture:album:'||id,? FROM albums WHERE image!='' UNION ALL SELECT ?,'1'`, PictureKept, done)
+	return err
 }
 
 // PictureItem is an artist or album in the list.

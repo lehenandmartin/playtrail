@@ -69,6 +69,17 @@ func TestAppleMusicOnlyAddsWhatIsMissing(t *testing.T) {
 	if s := run(t, st, "applemusic", later); s.Added != 2 || s.Skipped != 3 {
 		t.Fatalf("a newer download adds only the new plays: %+v", s)
 	}
+	// under another name they are still the same plays
+	var id int64
+	if err := st.DB.QueryRow(`SELECT id FROM tracks WHERE title='New'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Rename("track", id, "Newer"); err != nil {
+		t.Fatal(err)
+	}
+	if s := run(t, st, "applemusic", later); s.Added != 0 || s.Skipped != 5 {
+		t.Fatalf("after another name: %+v", s)
+	}
 }
 
 func TestAppleMusicBadRowsAndFiles(t *testing.T) {

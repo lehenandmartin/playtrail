@@ -51,7 +51,7 @@ age -d -o playtrail-backup.zip playtrail-backup-2026-01-01.zip.age
 
 ## Restore
 
-**Restoring replaces the current account's data.** Playtrail first saves a copy in `backups/` inside the data directory. It keeps the three newest copies and deletes them after 30 days.
+**Restoring replaces the current account's data.** Playtrail first saves a copy in `backups/` inside the data directory. It keeps the three newest copies and deletes them after 30 days. The pictures from before the restore are next to the copy, in a folder with the same name that ends in `.images`.
 
 1. Check that you are signed in to the account you want to restore.
 2. Open **Settings → Import and backup** and select **Choose backup**.

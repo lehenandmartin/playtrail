@@ -121,7 +121,7 @@ func (s *Store) MergeSuggestions(kind string, id int64) ([]MergeSuggestion, erro
 	if !ok || kind == "track" {
 		return nil, UserError("This is not possible")
 	}
-	apart, err := s.notDupes(kind)
+	apart, err := notDupes(s.DB, kind)
 	if err != nil {
 		return nil, err
 	}

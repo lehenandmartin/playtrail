@@ -101,6 +101,9 @@ func splitByLibrary(q execer, name string) (parts []string, whole int64) {
 		parts[i], ids[i] = p, id
 	}
 	whole, known := findAlias(q, "artist", name)
+	if known && ownArtist(q, whole, ids[0].(int64)) {
+		return nil, 0
+	}
 	in := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
 	var together, played int
 	if q.QueryRow(`SELECT EXISTS (SELECT 1 FROM track_artists WHERE artist_id IN (`+in+`) GROUP BY track_id HAVING count(*)=?)`, append(slices.Clone(ids), len(ids))...).Scan(&together) == nil && together == 1 {
@@ -110,6 +113,13 @@ func splitByLibrary(q execer, name string) (parts []string, whole int64) {
 		return parts, 0
 	}
 	return nil, 0
+}
+
+// ownArtist: something says that this "A, B" is an artist of its own: someone chose its picture or links, or it has a
+// MusicBrainz id while A has another one. An id alone says nothing: earlier versions gave "A, B" the id of A.
+func ownArtist(q execer, whole, first int64) (own bool) {
+	return q.QueryRow(`SELECT EXISTS (SELECT 1 FROM settings WHERE k=?3) OR EXISTS (SELECT 1 FROM links WHERE kind='artist' AND item_id=?1)
+		OR EXISTS (SELECT 1 FROM artists a JOIN artists b ON b.id=?2 WHERE a.id=?1 AND a.mbid!='' AND b.mbid!='')`, whole, first, ownPictureKey("artist", whole)).Scan(&own) == nil && own
 }
 
 // chosenName: the user merged or renamed the artist with this name, or gave an artist this name.

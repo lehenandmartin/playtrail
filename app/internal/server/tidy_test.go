@@ -46,7 +46,7 @@ func TestOldSafetyCopiesGo(t *testing.T) {
 			t.Errorf("%s: there=%v, want %v", d, err == nil, there)
 		}
 	}
-	if err := e.srv.safetyCopy("merge"); err != nil {
+	if _, err := e.srv.safetyCopy("merge"); err != nil {
 		t.Fatal(err)
 	}
 	if got := left(); len(got) != 5 || slices.Contains(got, name("merge", 5*day)) {

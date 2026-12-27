@@ -89,7 +89,20 @@ func Run(st *store.Store, imp Importer, r io.Reader) (Summary, error) {
 				}
 				day = d
 			}
-			if k := store.PlayKey(l.Artists[0], l.Track); known[k] > 0 {
+			k := store.PlayKey(l.Artists[0], l.Track)
+			if known[k] == 0 && len(known) > 0 { // it can have another name by now
+				names, err := st.PlayKeysNow(l.Artists[0], l.Track)
+				if err != nil {
+					return fmt.Errorf("looking up names: %w", err)
+				}
+				for _, n := range names {
+					if known[n] > 0 {
+						k = n
+						break
+					}
+				}
+			}
+			if known[k] > 0 {
 				known[k]--
 				sum.Skipped++
 				return nil

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,17 +20,21 @@ const (
 
 var safetyName = regexp.MustCompile(`^before-(?:merge|restore|artist-split)-(\d{8}-\d{6}\.\d{3})\.db$`)
 
+// picturesOf ends the name of the folder with the pictures of a safety copy. Only a restore replaces them all.
+const picturesOf = ".images"
+
 // safetyCopy saves the database as it is now; why is "merge", "restore" or "artist-split".
-func (s *Server) safetyCopy(why string) error {
+func (s *Server) safetyCopy(why string) (path string, err error) {
 	dir := filepath.Join(s.Cfg.DataDir, "backups")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+		return "", err
 	}
-	if _, err := s.St.DB.Exec(`VACUUM INTO ?`, filepath.Join(dir, "before-"+why+"-"+time.Now().Format(copyStamp)+".db")); err != nil {
-		return err
+	path = filepath.Join(dir, "before-"+why+"-"+time.Now().Format(copyStamp)+".db")
+	if _, err := s.St.DB.Exec(`VACUUM INTO ?`, path); err != nil {
+		return "", err
 	}
 	s.tidyCopies(time.Now()) // only now: the new copy is there
-	return nil
+	return path, nil
 }
 
 // tidyCopies deletes the safety copies that are no longer kept. Other files in the folder are left alone.
@@ -56,7 +61,7 @@ func (s *Server) tidyCopies(now time.Time) {
 		if i < keepCopies && now.Sub(c.at) < keepFor {
 			continue
 		}
-		if err := os.Remove(filepath.Join(dir, c.name)); err != nil {
+		if err := errors.Join(os.RemoveAll(filepath.Join(dir, c.name+picturesOf)), os.Remove(filepath.Join(dir, c.name))); err != nil {
 			s.Log.Error("deleting an old safety copy failed", "err", err)
 		}
 	}

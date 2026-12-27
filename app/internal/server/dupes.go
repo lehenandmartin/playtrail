@@ -34,7 +34,7 @@ func (s *Server) mergeDuplicates(w http.ResponseWriter, r *http.Request) {
 	}
 	s.RestoreMu.RLock()
 	defer s.RestoreMu.RUnlock()
-	if err := s.safetyCopy("merge"); err != nil {
+	if _, err := s.safetyCopy("merge"); err != nil {
 		s.Log.Error("safety copy before merge", "err", err)
 		jsonErr(w, 500, "Creating the safety copy failed, nothing was merged")
 		return

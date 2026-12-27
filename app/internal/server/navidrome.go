@@ -363,7 +363,7 @@ func (s *Server) SplitStoredCredits() {
 	if err := s.St.SetSetting(done, "1"); err != nil || len(found) == 0 {
 		return
 	}
-	if err := s.safetyCopy("artist-split"); err != nil { // no copy, no change: try again at the next start
+	if _, err := s.safetyCopy("artist-split"); err != nil { // no copy, no change: try again at the next start
 		s.Log.Error("copy before splitting artists", "err", err)
 		s.St.DeleteSetting(done)
 		return

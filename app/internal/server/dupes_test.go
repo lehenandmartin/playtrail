@@ -79,7 +79,7 @@ func TestMergeListAndUndoSurviveABackup(t *testing.T) {
 	}
 	var look store.MergePreview
 	call("GET", "merge/artist?a="+id64(from)+"&b="+id64(into), "", 200, &look)
-	if len(look.Sides) != 2 || look.Sides[0].Name != "Old" || len(look.Albums) != 1 {
+	if len(look.Sides) != 2 || look.Sides[0].Name != "Old" || len(look.Albums[0]) != 1 {
 		t.Fatalf("preview %+v", look)
 	}
 	call("GET", "merge/artist?a=1&b=1", "", 400, nil)
